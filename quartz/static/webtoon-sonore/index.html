@@ -192,6 +192,7 @@ select.ti{appearance:auto}
   <h2 id="smt">Quelle ambiance ici ?</h2>
   <p id="smp">La musique change quand ta ligne de lecture passe ce point.</p>
   <div class="mg" id="smg"></div>
+  <label class="ck"><input type="checkbox" id="smf">Moment fort : change la musique immédiatement</label>
   <div class="row"><button class="b dg" id="smd">Supprimer ce repère</button><button class="b" data-x>Annuler</button></div>
 </div></div>
 
@@ -355,20 +356,25 @@ async function openCh(id){
 const FREQ={peu:{len:30,dwell:150,n:'Peu fréquents'},eq:{len:16,dwell:75,n:'Équilibrés'},freq:{len:0,dwell:0,n:'Fréquents'}};
 let since=0,pendT=0;
 const LV=()=>FREQ[set.freq||'eq']||FREQ.eq;
+const ACTIVE=['combat','badass','epique','tension'],SOFT=['calme','mystere','triste'];
+function isForce(m,prev){if(m.s)return true;if(!prev)return false;
+  return m.m==='emotion'&&prev!=='emotion'||(m.m==='triste'||m.m==='desespoir')&&ACTIVE.includes(prev)||m.m==='combat'&&SOFT.includes(prev)}
 function effMarks(){
-  const L=LV().len;if(!ch||ch.kind!=='text'||!L||marks.length<2)return marks;
-  const ms=[...marks].sort((a,b)=>(a.i+a.f)-(b.i+b.f)),N=ch.paras.length;
+  const L=LV().len;
+  const ms=[...marks].sort((a,b)=>(a.i+a.f)-(b.i+b.f)).map((m,i,a)=>({...m,force:isForce(m,a[i-1]?.m)}));
+  if(!ch||ch.kind!=='text'||!L||ms.length<2)return ms;const N=ch.paras.length;
   let sg=ms.map((m,i)=>({s:m.i+m.f,e:i+1<ms.length?ms[i+1].i+ms[i+1].f:N,m:m.m,src:m}));
-  const join=()=>{sg=sg.filter((x,i)=>!(i>0&&x.m===sg[i-1].m&&(sg[i-1].e=x.e,true)))};
+  const join=()=>{sg=sg.filter((x,i)=>!(i>0&&x.m===sg[i-1].m&&!x.src.force&&(sg[i-1].e=x.e,true)))};
   join();
   const W={emotion:2,combat:1.6,epique:1.6,badass:1.4,desespoir:1.4,triste:1.2},w=x=>(x.e-x.s)*(W[x.m]||1);
-  for(;;){let mi=-1;sg.forEach((x,i)=>{if(sg.length>1&&w(x)<L&&(mi<0||w(x)<w(sg[mi])))mi=i});if(mi<0)break;
+  for(;;){let mi=-1;sg.forEach((x,i)=>{if(sg.length>1&&!x.src.force&&w(x)<L&&(mi<0||w(x)<w(sg[mi])))mi=i});if(mi<0)break;
     const x=sg[mi],pv=sg[mi-1],nx=sg[mi+1];
-    if(pv&&(!nx||w(pv)>=w(nx)))pv.e=x.e;else{nx.s=x.s;nx.src={...nx.src,i:x.src.i,f:x.src.f}}
+    if(pv&&(!nx||nx.src.force||w(pv)>=w(nx)))pv.e=x.e;else{nx.s=x.s;nx.src={...nx.src,i:x.src.i,f:x.src.f}}
     sg.splice(mi,1);join()}
   return sg.map(x=>({...x.src,m:x.m}))}
-function wantMood(k){
+function wantMood(k,force){
   if(k===cur){clearTimeout(pendT);return}
+  if(force){clearTimeout(pendT);setMood(k);return}
   const d=LV().dwell*1000,el=Date.now()-since;
   if(!playing||cur==='silence'||el>=d){clearTimeout(pendT);setMood(k)}
   else{clearTimeout(pendT);pendT=setTimeout(()=>{raf=0;onScroll()},d-el+80)}}
@@ -377,13 +383,13 @@ function layout(){
   trk.querySelectorAll('.mk').forEach(e=>e.remove());
   const s=sorted(),H=trk.scrollHeight||1;
   s.forEach(({m,y})=>{const d=document.createElement('div');d.className='mk';d.style.top=y+'px';d.style.setProperty('--c',M[m.m].c);
-    const b=document.createElement('button');b.textContent=M[m.m].n;b.onclick=()=>sheetMood(m);d.appendChild(b);trk.appendChild(d)});
+    const b=document.createElement('button');b.textContent=M[m.m].n+(m.s?' · fort':'');b.onclick=()=>sheetMood(m);d.appendChild(b);trk.appendChild(d)});
   $('#ribs').innerHTML=s.map((o,i)=>{const e=i+1<s.length?s[i+1].y:H;return `<div class="seg" style="top:${o.y/H*100}%;height:${(e-o.y)/H*100}%;background:${M[o.m.m].c}"></div>`}).join('');
 }
 let raf=0;
 function onScroll(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
   const H=trk.scrollHeight||1,th=$('#th');th.style.top=rd.scrollTop/H*100+'%';th.style.height=Math.min(100,rd.clientHeight/H*100)+'%';
-  if(view!=="read"||!ch)return;const y=readY();let k='silence';for(const o of sorted(effMarks())){if(o.y<=y)k=o.m.m;else break}wantMood(k);
+  if(view!=="read"||!ch)return;const y=readY();let k='silence',fz=false;for(const o of sorted(effMarks())){if(o.y<=y){k=o.m.m;fz=!!o.m.force}else break}wantMood(k,fz);
   const p=ls.get('ws-pos',{});p[ch.id]=Math.round(rd.scrollTop);ls.set('ws-pos',p)})}
 rd.addEventListener('scroll',onScroll,{passive:true});
 new ResizeObserver(()=>{layout();onScroll()}).observe(trk);
@@ -396,11 +402,12 @@ function moodBtns(sel,list){return list.map(m=>`<button data-k="${m.k}" style="-
 function sheetMood(m){editing=m||null;document.body.classList.add('placing');
   $('#smt').textContent=m?'Modifier ce repère':'Quelle ambiance ici ?';
   $('#smp').textContent=m?'Choisis une autre ambiance, ou supprime le repère.':'La musique change quand ta ligne de lecture passe ce point.';
-  $('#smd').style.display=m?'':'none';$('#smg').innerHTML=moodBtns(m&&m.m,MOODS);$('#shm').classList.add('on')}
+  $('#smd').style.display=m?'':'none';$('#smf').checked=!!(m&&m.s);$('#smg').innerHTML=moodBtns(m&&m.m,MOODS);$('#shm').classList.add('on')}
 $('#smg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
   if(editing)editing.m=k;else{const y=readY(),els=items();let i=els.findIndex(el=>y<el.offsetTop+el.offsetHeight);if(i<0)i=els.length-1;
-    const el=els[i];marks.push({i,f:Math.max(0,Math.min(1,(y-el.offsetTop)/el.offsetHeight)),m:k})}
+    const el=els[i];const nm2={i,f:Math.max(0,Math.min(1,(y-el.offsetTop)/el.offsetHeight)),m:k};if($('#smf').checked)nm2.s=1;marks.push(nm2)}
   close();saveCh();layout();$('#hint').style.display='none';if(!playing)start();onScroll()});
+$('#smf').onchange=e=>{if(editing){editing.s=e.target.checked?1:0;if(!editing.s)delete editing.s;saveCh();raf=0;onScroll()}};
 $('#smd').onclick=()=>{const i=marks.indexOf(editing);if(i>=0)marks.splice(i,1);close();saveCh();layout();onScroll()};
 const close=()=>{document.querySelectorAll('.sh').forEach(s=>s.classList.remove('on'));document.body.classList.remove('placing')};
 document.querySelectorAll('.sh').forEach(s=>s.addEventListener('click',e=>{if(e.target===s||e.target.hasAttribute('data-x'))close()}));
@@ -623,7 +630,7 @@ async function analyse(manual,tc){
   const mkP=txt=>`Tu es le compositeur de la bande-son et l'archiviste d'un roman. Voici un chapitre, un paragraphe par ligne, chaque ligne précédée de son numéro.
 
 1) AMBIANCES. Découpe le chapitre en passages d'ambiance musicale. Ambiances possibles : calme, triste, tension, combat, epique, mystere, desespoir, badass, emotion, silence.
-Le premier passage commence au paragraphe 0 ; change seulement quand l'émotion change vraiment et durablement (en général 2 à 6 changements par chapitre, chaque passage couvrant au moins une vingtaine de paragraphes ; ignore les variations brèves de quelques lignes) ; "combat" pour l'action physique, "epique" pour le triomphe ou la détermination, "tension" pour la menace ou l'attente, "mystere" pour l'étrange ou l'inconnu, "desespoir" pour la ruine, le deuil ou l'impuissance face à la fin du monde, "badass" quand le héros domine avec assurance ou arrogance, "emotion" pour les moments les plus bouleversants (sacrifice, adieu, révélation), à garder pour les vrais sommets.
+Le premier passage commence au paragraphe 0 ; change seulement quand l'émotion change vraiment et durablement (en général 2 à 6 changements par chapitre, chaque passage couvrant au moins une vingtaine de paragraphes ; ignore les variations brèves de quelques lignes). EXCEPTION : marque "fort":true les ruptures brutales qui doivent changer la musique immédiatement, même au milieu d'un passage : mort ou blessure grave d'un personnage, sacrifice, trahison, révélation choc, attaque soudaine. Un moment fort peut être court ; "combat" pour l'action physique, "epique" pour le triomphe ou la détermination, "tension" pour la menace ou l'attente, "mystere" pour l'étrange ou l'inconnu, "desespoir" pour la ruine, le deuil ou l'impuissance face à la fin du monde, "badass" quand le héros domine avec assurance ou arrogance, "emotion" pour les moments les plus bouleversants (sacrifice, adieu, révélation), à garder pour les vrais sommets.
 
 2) PERSONNAGES. Liste les personnages qui apparaissent ou sont nommés dans ce chapitre. Pour chacun : "nom" (son nom principal ; s'il est déjà connu, reprends exactement le nom principal de la liste ci-dessous), "alias" (les autres noms, titres ou surnoms qui le désignent dans ce chapitre, tels qu'écrits dans le texte), "faits" (0 à 2 faits nouveaux et importants appris dans ce chapitre, en français, 14 mots maximum chacun).
 Relie un titre ou un surnom à un personnage seulement si le texte le permet. Les alias sont uniquement des noms propres, surnoms ou titres propres à CE personnage (ex. « Witch of Massacre ») : jamais de pronoms, de mots génériques (man, friend, captain, demon, master…), de noms de clans, ni le nom d'un autre personnage. Ne fusionne jamais deux personnages différents : un personnage qui usurpe un titre ne prend pas le nom de l'autre. N'utilise QUE le texte fourni, jamais ta connaissance de l'œuvre : aucune information des chapitres suivants.
@@ -632,14 +639,14 @@ Personnages déjà connus : ${known}
 3) RÉSUMÉ. 2 ou 3 phrases en français qui résument le chapitre, sans rien révéler au-delà.
 
 Réponds UNIQUEMENT avec un objet JSON de cette forme :
-{"ambiances":[{"p":0,"m":"calme"},{"p":14,"m":"tension"}],"personnages":[{"nom":"...","alias":["..."],"faits":["..."]}],"resume":"..."}
+{"ambiances":[{"p":0,"m":"calme"},{"p":14,"m":"combat"},{"p":31,"m":"emotion","fort":true}],"personnages":[{"nom":"...","alias":["..."],"faits":["..."]}],"resume":"..."}
 
 ${txt}`;
   try{let v=null,lastE=null;
     for(const [pr,tier] of [[mkP(txtFull),'default'],[mkP(txtShort),'default'],[mkP(txtShort),'quick']]){
       try{v=await sample.json(pr,{modelTier:tier});if(v&&(Array.isArray(v)?v.length:(v.ambiances||v.marks)))break;v=null}catch(e){lastE=e;if(e.code==='rate_limited'||e.code==='not_granted')throw e}}
     if(!v)throw lastE||{message:'réponse vide'};const am=Array.isArray(v)?v:(v?.ambiances||v?.marks||[]);
-    const nm=am.filter(o=>M[o.m]&&Number.isInteger(o.p)&&o.p>=0&&o.p<c.paras.length).map(o=>({i:o.p,f:0,m:o.m}));
+    const nm=am.filter(o=>M[o.m]&&Number.isInteger(o.p)&&o.p>=0&&o.p<c.paras.length).map(o=>o.fort?{i:o.p,f:0,m:o.m,s:1}:{i:o.p,f:0,m:o.m});
     if(!nm.length)throw {message:'Réponse vide'};
     if(Array.isArray(v?.personnages))mergeCast(c.book,idx,v.personnages);if(typeof v?.resume==='string')c.sum=v.resume.slice(0,600);
     c.marks=nm;const keep=ch;ch=c;await saveCh();ch=keep;if(ch===c){marks=c.marks;openCh(c.id)}ok=true;
