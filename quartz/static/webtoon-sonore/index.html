@@ -127,7 +127,10 @@ textarea.ti{min-height:80px;padding:10px 12px}
 .spm{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;align-items:center;margin:8px 0}
 .spm span{font:700 19px 'Barlow Condensed',sans-serif;color:var(--c)}
 select.ti{appearance:auto}
-.nm{background:color-mix(in srgb,var(--cc) 20%,transparent);border-bottom:2px solid var(--cc);border-radius:3px;padding:0 2px;cursor:pointer;color:#fff}
+.nm{cursor:pointer;text-decoration:underline dotted color-mix(in srgb,var(--cc) 60%,transparent);text-decoration-thickness:1px;text-underline-offset:4px}
+body.nm-couleur .nm{text-decoration:none;color:color-mix(in srgb,var(--cc) 55%,#e6e2da)}
+body.nm-aucun .nm{text-decoration:none}
+body.nm-surligne .nm{text-decoration:none;background:color-mix(in srgb,var(--cc) 20%,transparent);border-bottom:2px solid var(--cc);border-radius:3px;padding:0 2px;color:#fff}
 .av{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--cc);color:#0d0e12;font:700 20px/1 'Barlow Condensed',sans-serif}
 .pc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:12px 4px;border:0;border-bottom:1px solid var(--ln);background:none;color:var(--ink)}
 .pc b{font:700 21px/1.1 'Barlow Condensed',sans-serif;display:block}
@@ -173,6 +176,7 @@ select.ti{appearance:auto}
   </div></div></section>
   <section class="view" id="v-ppl"><div class="pad"><div class="wrap">
     <h2>Qui est qui ?</h2>
+    <div class="row" id="nmr" style="margin:0 0 10px;align-items:center"><span style="color:var(--mu)">Noms dans le texte :</span></div>
     <p id="pplsub">Les personnages croisés jusqu'au chapitre où tu en es. Rien de ce qui vient après.</p>
     <div id="prev"></div>
     <input class="ti" id="pq" placeholder="Chercher un nom ou un titre" autocomplete="off">
@@ -701,6 +705,10 @@ function frqUI(){$('#frq').innerHTML='';Object.entries(FREQ).forEach(([k,v])=>{c
 frqUI();
 function ryUI(){$('#ryr').innerHTML='';const L=$('#line');if(L)L.style.top=(ryv()*100)+'%';Object.entries(RYS).forEach(([k,v])=>{const b=document.createElement('button');b.className='b'+((set.ry||'milieu')===k?' pr':'');b.textContent=v.n;b.onclick=()=>{set.ry=k;ls.set('ws-set',set);ryUI();raf=0;onScroll()};$('#ryr').appendChild(b)})}
 ryUI();
+const NMS={discret:'Discret',couleur:'En couleur',aucun:'Invisible',surligne:'Surligné'};
+function nmUI(){const v=NMS[set.nm]?set.nm:'discret';document.body.classList.remove(...Object.keys(NMS).map(k=>'nm-'+k));document.body.classList.add('nm-'+v);
+  const r=$('#nmr');[...r.querySelectorAll('button')].forEach(b=>b.remove());Object.entries(NMS).forEach(([k,n])=>{const b=document.createElement('button');b.className='b'+(v===k?' pr':'');b.textContent=n;b.onclick=()=>{set.nm=k;ls.set('ws-set',set);nmUI()};r.appendChild(b)})}
+nmUI();
 $('#fd').oninput=e=>{set.fade=+e.target.value;$('#fdv').textContent=set.fade+' s';ls.set('ws-set',set)};
 
 /* ---------- Spotify ---------- */
