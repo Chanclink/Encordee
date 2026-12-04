@@ -418,15 +418,25 @@ function sheetCh(){
       const ck=document.createElement('label');ck.className='ck';const ci=document.createElement('input');ci.type='checkbox';ci.id='aiauto';ci.checked=!!set.auto;
       ci.onchange=()=>{set.auto=ci.checked;ls.set('ws-set',set)};ck.append(ci,document.createTextNode('Analyser tout seul chaque nouveau chapitre'));box.append(go,ck)}
     ed.appendChild(box)}
-  const pl=document.createElement('label');pl.className='sl';pl.textContent='Coller des repères (partagés par un ami, par ex.)';
-  const ta=document.createElement('textarea');ta.className='ti';ta.id='paste';const ap=document.createElement('button');ap.className='b';ap.textContent='Appliquer';
-  ap.onclick=async()=>{try{const a=JSON.parse(ta.value);const ok=m=>M[m.m]&&Number.isInteger(m.i)&&typeof m.f==='number';
-    if(a&&!Array.isArray(a)&&typeof a==='object'){let n=0;const keep=ch;const mk=a.v===2?a.marks||{}:a,sm=a.v===2?a.sums||{}:{};if(a.v===2&&Array.isArray(a.cast))setCast(ch.book,a.cast);for(const c of chs){if(c.book===ch.book&&(Array.isArray(mk[c.name])||sm[c.name])){if(Array.isArray(mk[c.name]))c.marks=mk[c.name].filter(ok);if(typeof sm[c.name]==='string')c.sum=sm[c.name];ch=c;await saveCh();n++}}ch=keep;marks=ch.marks;close();openCh(ch.id);toast(n+' chapitres mis à jour');return}
-    if(!Array.isArray(a))throw 0;ch.marks=a.filter(m=>M[m.m]&&Number.isInteger(m.i)&&typeof m.f==='number');marks=ch.marks;saveCh();layout();onScroll();close();toast(marks.length+' repères appliqués')}catch(e){toast('Format non reconnu')}};
-  pl.appendChild(ta);ed.appendChild(pl);ed.appendChild(ap);
+  const ih=document.createElement('label');ih.className='sl';ih.textContent='Importer des repères et personnages';ed.appendChild(ih);
+  const ir=document.createElement('div');ir.className='row';
+  const cbp=document.createElement('button');cbp.className='b pr';cbp.textContent='Coller depuis le presse-papiers';
+  cbp.onclick=async()=>{try{const t=await navigator.clipboard.readText();if(!t)throw 0;await applyImport(t)}catch(e){toast('Lecture du presse-papiers refusée : utilise le fichier ou la zone de texte');ta.style.display='';ap.style.display=''}};
+  const fl=document.createElement('span');fl.className='b fi';fl.textContent='Importer un fichier…';const fi=document.createElement('input');fi.type='file';fi.accept='.json,.txt,application/json,text/plain';fi.id='impjson';
+  fi.onchange=async()=>{const f=fi.files[0];fi.value='';if(f)await applyImport(await f.text())};fl.appendChild(fi);
+  const sh2=document.createElement('button');sh2.className='b';sh2.textContent='Zone de texte';sh2.onclick=()=>{ta.style.display='';ap.style.display=''};
+  ir.append(cbp,fl,sh2);ed.appendChild(ir);
+  const ta=document.createElement('textarea');ta.className='ti';ta.id='paste';ta.style.display='none';ta.style.marginTop='8px';const ap=document.createElement('button');ap.className='b';ap.textContent='Appliquer';ap.style.display='none';
+  ap.onclick=()=>applyImport(ta.value);ed.appendChild(ta);ed.appendChild(ap);
   $('#shc').classList.add('on');
 }
 $('#chb').onclick=sheetCh;
+async function applyImport(txt){try{const a=JSON.parse(String(txt).trim().replace(/^```(json)?|```$/g,''));const ok=m=>M[m.m]&&Number.isInteger(m.i)&&typeof m.f==='number';
+    if(a&&!Array.isArray(a)&&typeof a==='object'){let n=0;const keep=ch;const mk=a.v===2?a.marks||{}:a,sm=a.v===2?a.sums||{}:{};
+      if(a.v===2&&Array.isArray(a.cast)&&ch.book)setCast(ch.book,a.cast);
+      for(const c of chs){if(c.book===ch.book&&(Array.isArray(mk[c.name])||sm[c.name])){if(Array.isArray(mk[c.name]))c.marks=mk[c.name].filter(ok);if(typeof sm[c.name]==='string')c.sum=sm[c.name];ch=c;await saveCh();n++}}
+      ch=keep;marks=ch.marks;close();openCh(ch.id);toast(n+' chapitres mis à jour'+(a.cast?' · '+a.cast.length+' personnages':''));return}
+    if(!Array.isArray(a))throw 0;ch.marks=a.filter(ok);marks=ch.marks;saveCh();layout();onScroll();close();toast(marks.length+' repères appliqués')}catch(e){toast('Format non reconnu')}}
 $('#imp').addEventListener('change',async e=>{const fs=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));e.target.value='';if(!fs.length)return;
   const ep=fs.find(f=>/\.epub$/i.test(f.name)||f.type==='application/epub+zip');if(ep){close();return importEpub(ep)}
   const pf=fs.find(f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf');if(pf){close();return importPdf(pf)}
@@ -503,18 +513,24 @@ async function importPdf(f){
 /* ---------- personnages ---------- */
 const PCOL=['#ff6b6b','#4dabf7','#ffd43b','#69db7c','#da77f2','#ff922b','#3bc9db','#f783ac','#a9e34b','#9775fa','#e8590c','#20c997','#ffa8a8','#74c0fc','#ffe066','#b197fc'];
 const castKey=b=>'ws-cast-'+b;
-const getCast=b=>b?ls.get(castKey(b),[]):[];
+const getCast=b=>b?cleanCast(ls.get(castKey(b),[])):[];
 const setCast=(b,c)=>ls.set(castKey(b),c);
 const chIdx=c=>chs.filter(x=>x.book===c.book).indexOf(c);
 const nk=s2=>s2.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const GEN=new Set(['he','she','him','her','they','man','woman','the man','the woman','young man','old man','friend','master','leader','captain','gate captain','lieutenant','lieutenant captain','demon','the demon','walker','walkers','product','apprentice','young apprentice','witch','beggar','auntie','aunt','chief','boss','boy','girl','vice chief','non adapter','memory loss','human','monster','player','brother','sister','kid','sir','lady','lord','god','king','queen','guard','soldier','stranger','hero','you','i']);
+function okAlias(a){if(!a||a.length<3)return false;const k=nk(a);if(!k||GEN.has(k)||GEN.has(k.replace(/^(the|a|an) /,'')))return false;if(!/^[\p{Lu}\[<«"']/u.test(a))return false;if(/\bclan\s*$/i.test(a))return false;return true}
+function cleanCast(cast){cast.forEach(c=>{c.aliases=(c.aliases||[]).filter(a=>okAlias(a.t)&&!cast.some(o=>o!==c&&nk(o.name)===nk(a.t)))});return cast}
 function mergeCast(book,idx,list){
   const cast=getCast(book);
   for(const p of list){if(!p||typeof p.nom!=='string'||!p.nom.trim())continue;
-    const names=[p.nom,...(Array.isArray(p.alias)?p.alias:[])].filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim().slice(0,60));
-    let c=cast.find(x=>names.some(n=>nk(n)===nk(x.name)||x.aliases.some(a=>nk(a.t)===nk(n))));
-    if(!c){c={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:names[0],aliases:[],facts:[],first:idx,col:PCOL[cast.length%PCOL.length]};cast.push(c)}
+    const nom=p.nom.trim().slice(0,60),K=nk(nom);
+    let c=cast.find(x=>nk(x.name)===K)||cast.find(x=>x.aliases.some(a=>nk(a.t)===K));
+    if(!c){c={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:nom,aliases:[],facts:[],first:idx,col:PCOL[cast.length%PCOL.length]};cast.push(c)}
     if(idx<c.first)c.first=idx;
-    names.forEach(n=>{if(nk(n)!==nk(c.name)&&!c.aliases.some(a=>nk(a.t)===nk(n)))c.aliases.push({t:n,ch:idx})});
+    (Array.isArray(p.alias)?p.alias:[]).filter(x=>typeof x==='string').map(x=>x.trim().slice(0,60)).filter(okAlias).forEach(n=>{
+      if(nk(n)===nk(c.name)||c.aliases.some(a=>nk(a.t)===nk(n)))return;
+      if(cast.some(o=>o!==c&&(nk(o.name)===nk(n)||o.aliases.some(a=>nk(a.t)===nk(n)))))return;
+      c.aliases.push({t:n,ch:idx})});
     (Array.isArray(p.faits)?p.faits:[]).filter(f=>typeof f==='string'&&f.trim()).slice(0,2).forEach(f=>{if(!c.facts.some(x=>x.ch===idx&&nk(x.t)===nk(f)))c.facts.push({t:f.trim().slice(0,160),ch:idx})})}
   setCast(book,cast)}
 function knownCast(c){const i=chIdx(c);return getCast(c.book).filter(x=>x.first<=i).map(x=>({...x,aliases:x.aliases.filter(a=>a.ch<=i),facts:x.facts.filter(f=>f.ch<=i)}))}
@@ -588,7 +604,7 @@ async function analyse(manual,tc){
 Le premier passage commence au paragraphe 0 ; change seulement quand l'émotion change vraiment (en général 3 à 10 par chapitre) ; "combat" pour l'action physique, "epique" pour le triomphe ou la détermination, "tension" pour la menace ou l'attente, "mystere" pour l'étrange ou l'inconnu, "desespoir" pour la ruine, le deuil ou l'impuissance face à la fin du monde, "badass" quand le héros domine avec assurance ou arrogance, "emotion" pour les moments les plus bouleversants (sacrifice, adieu, révélation), à garder pour les vrais sommets.
 
 2) PERSONNAGES. Liste les personnages qui apparaissent ou sont nommés dans ce chapitre. Pour chacun : "nom" (son nom principal ; s'il est déjà connu, reprends exactement le nom principal de la liste ci-dessous), "alias" (les autres noms, titres ou surnoms qui le désignent dans ce chapitre, tels qu'écrits dans le texte), "faits" (0 à 2 faits nouveaux et importants appris dans ce chapitre, en français, 14 mots maximum chacun).
-Relie un titre ou un surnom à un personnage seulement si le texte le permet. N'utilise QUE le texte fourni, jamais ta connaissance de l'œuvre : aucune information des chapitres suivants.
+Relie un titre ou un surnom à un personnage seulement si le texte le permet. Les alias sont uniquement des noms propres, surnoms ou titres propres à CE personnage (ex. « Witch of Massacre ») : jamais de pronoms, de mots génériques (man, friend, captain, demon, master…), de noms de clans, ni le nom d'un autre personnage. Ne fusionne jamais deux personnages différents : un personnage qui usurpe un titre ne prend pas le nom de l'autre. N'utilise QUE le texte fourni, jamais ta connaissance de l'œuvre : aucune information des chapitres suivants.
 Personnages déjà connus : ${known}
 
 3) RÉSUMÉ. 2 ou 3 phrases en français qui résument le chapitre, sans rien révéler au-delà.
