@@ -53,6 +53,8 @@ main{position:relative;overflow:hidden}
 .mk{position:absolute;left:0;right:0;height:0;border-top:2px dashed var(--c);pointer-events:none;z-index:2}
 .mk button{pointer-events:auto;position:absolute;left:8px;top:-17px;display:flex;align-items:center;gap:6px;background:var(--c);color:#0d0e12;font:700 16px/1 'Barlow Condensed',sans-serif;border:0;border-radius:99px;padding:8px 14px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .mk button::after{content:"";position:absolute;inset:-8px}
+body:not(.edit) #line,body:not(.edit) .mk,body:not(.edit) .seg{display:none}
+body.placing #line{display:block}
 #line{position:absolute;left:0;right:20px;top:45%;border-top:1px solid color-mix(in srgb,var(--m) 70%,transparent);pointer-events:none;transition:border-color .6s;z-index:3}
 #line::before{content:"";position:absolute;left:0;top:-6px;border:6px solid transparent;border-left:9px solid var(--m)}
 #rib{position:absolute;right:5px;top:10px;bottom:10px;width:10px;z-index:4}
@@ -152,7 +154,7 @@ select.ti{appearance:auto}
     <div id="rib"><div id="ribs"></div><div id="th"></div></div>
     <button id="chb"><span id="chn">Démo</span> ▾</button>
     <div id="bkp"><span id="bkt"></span><button class="b" id="bks">Arrêter</button></div>
-    <div id="hint">Fais défiler jusqu'au moment voulu (la <b>flèche à gauche</b> marque ta ligne de lecture), puis touche <b>+ Ambiance</b>.</div>
+    <div id="hint">Pour placer une ambiance à la main : fais défiler jusqu'au moment voulu, puis touche <b>+ Ambiance</b>. Le repère se place au niveau de la flèche qui apparaît.</div>
   </section>
   <section class="view" id="v-rc"><div class="pad" id="rc"><div class="wrap">
     <h2>Télécommande</h2>
@@ -369,7 +371,7 @@ async function saveCh(){if(ch.demo)ls.set('ws-demo',ch.marks);else try{await tx(
 /* ---------- feuille ambiance ---------- */
 let editing=null;
 function moodBtns(sel,list){return list.map(m=>`<button data-k="${m.k}" style="--c:${m.c}" class="${m.k===sel?'on':''}">${m.n}<small>${m.d}</small></button>`).join('')}
-function sheetMood(m){editing=m||null;
+function sheetMood(m){editing=m||null;document.body.classList.add('placing');
   $('#smt').textContent=m?'Modifier ce repère':'Quelle ambiance ici ?';
   $('#smp').textContent=m?'Choisis une autre ambiance, ou supprime le repère.':'La musique change quand ta ligne de lecture passe ce point.';
   $('#smd').style.display=m?'':'none';$('#smg').innerHTML=moodBtns(m&&m.m,MOODS);$('#shm').classList.add('on')}
@@ -378,7 +380,7 @@ $('#smg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
     const el=els[i];marks.push({i,f:Math.max(0,Math.min(1,(y-el.offsetTop)/el.offsetHeight)),m:k})}
   close();saveCh();layout();$('#hint').style.display='none';if(!playing)start();onScroll()});
 $('#smd').onclick=()=>{const i=marks.indexOf(editing);if(i>=0)marks.splice(i,1);close();saveCh();layout();onScroll()};
-const close=()=>document.querySelectorAll('.sh').forEach(s=>s.classList.remove('on'));
+const close=()=>{document.querySelectorAll('.sh').forEach(s=>s.classList.remove('on'));document.body.classList.remove('placing')};
 document.querySelectorAll('.sh').forEach(s=>s.addEventListener('click',e=>{if(e.target===s||e.target.hasAttribute('data-x'))close()}));
 $('#add').onclick=()=>sheetMood(null);
 $('#bks').onclick=()=>{bk.run=false;$('#bkp').style.display='none'};
@@ -391,6 +393,8 @@ function sheetCh(){
   const ed=$('#cured');ed.innerHTML='';
   const h=document.createElement('label');h.className='sl';h.textContent='Nom du chapitre ouvert';const inp=document.createElement('input');inp.className='ti';inp.id='chname';inp.value=ch.name;
   inp.onchange=()=>{ch.name=inp.value.trim()||ch.name;$('#chn').textContent=ch.name;if(ch.demo)ls.set('ws-demoname',ch.name);saveCh();sheetCh()};h.appendChild(inp);ed.appendChild(h);
+  const ek=document.createElement('label');ek.className='ck';const ei=document.createElement('input');ei.type='checkbox';ei.id='editmode';ei.checked=!!set.edit;
+  ei.onchange=()=>{set.edit=ei.checked;ls.set('ws-set',set);document.body.classList.toggle('edit',set.edit)};ek.append(ei,document.createTextNode('Montrer les repères d’ambiance (pour les modifier, attention aux spoilers)'));ed.appendChild(ek);
   const row=document.createElement('div');row.className='row';
   const cp=document.createElement('button');cp.className='b';cp.textContent='Copier les repères';cp.onclick=()=>navigator.clipboard.writeText(JSON.stringify(ch.marks)).then(()=>toast('Repères copiés'),()=>toast('Copie refusée'));
   row.appendChild(cp);
@@ -564,18 +568,21 @@ let sample=null,busy=false;const bk={run:false,err:''};
 async function analyseBook(){
   if(bk.run)return;const book=ch.book,list=chs.filter(x=>x.book===book),todo=list.filter(x=>!x.marks.length);
   if(!todo.length)return toast('Tout le livre est déjà analysé');
-  bk.run=true;bk.err='';const bar=$('#bkp');bar.style.display='flex';let n=0;
+  bk.run=true;bk.err='';const fails=[];const bar=$('#bkp');bar.style.display='flex';let n=0;
   for(const c of todo){if(!bk.run)break;n++;$('#bkt').textContent=`Analyse du livre : ${n}/${todo.length} · ${c.name}`;
     const ok=await analyse(false,c);
-    if(!ok){if(bk.err==='rate_limited'){$('#bkt').textContent='Limite atteinte, pause d’une minute…';await new Promise(r=>setTimeout(r,60000));if(bk.run&&await analyse(false,c))continue}
-      $('#bkt').textContent='Analyse interrompue au chapitre « '+c.name+' ». Relance pour continuer.';bk.run=false;$('#hint').style.display='none';return}}
-  $('#bkt').textContent=bk.run?'Livre entier analysé':'Analyse mise en pause, relance pour continuer';bk.run=false;$('#hint').style.display='none';setTimeout(()=>{if(!bk.run)bar.style.display='none'},6000)}
+    if(!ok){if(bk.err==='rate_limited'){$('#bkt').textContent='Limite atteinte, pause d’une minute…';await new Promise(r=>setTimeout(r,60000));if(bk.run&&await analyse(false,c))continue
+        $('#bkt').textContent='Limite de ton compte Claude atteinte au chapitre « '+c.name+' ». Relance plus tard, ça reprendra ici.';bk.run=false;$('#hint').style.display='none';return}
+      if(bk.err==='not_granted'){$('#bkt').textContent='Analyse non autorisée.';bk.run=false;return}
+      fails.push(c.name)}}
+  $('#bkt').textContent=(bk.run?'Analyse terminée':'Analyse mise en pause')+(fails.length?` · ${fails.length} chapitre${fails.length>1?'s':''} raté${fails.length>1?'s':''} (${fails.slice(0,3).join(', ')}${fails.length>3?'…':''}) : relance pour réessayer`:'');
+  if(fails.length){bk.run=false;$('#hint').style.display='none';return}bk.run=false;$('#hint').style.display='none';setTimeout(()=>{if(!bk.run)bar.style.display='none'},6000)}
 async function analyse(manual,tc){
   const c=tc||ch;if(!sample||busy||c.kind!=='text')return false;busy=true;let ok=false;
   const prev=$('#curn').textContent;$('#hint').style.display='block';$('#hint').textContent='Claude lit le chapitre : ambiances et personnages…';
-  const txt=c.paras.map((t,i)=>i+': '+t.slice(0,600)).join('\n');
+  const txtFull=c.paras.map((t,i)=>i+': '+t.slice(0,600)).join('\n'),txtShort=c.paras.map((t,i)=>i+': '+t.slice(0,220)).join('\n');
   const idx=chIdx(c),known=getCast(c.book).filter(x=>x.first<=idx).map(x=>x.name+(x.aliases.length?' ('+x.aliases.map(a=>a.t).join(', ')+')':'')).join(' ; ')||'aucun';
-  const prompt=`Tu es le compositeur de la bande-son et l'archiviste d'un roman. Voici un chapitre, un paragraphe par ligne, chaque ligne précédée de son numéro.
+  const mkP=txt=>`Tu es le compositeur de la bande-son et l'archiviste d'un roman. Voici un chapitre, un paragraphe par ligne, chaque ligne précédée de son numéro.
 
 1) AMBIANCES. Découpe le chapitre en passages d'ambiance musicale. Ambiances possibles : calme, triste, tension, combat, epique, mystere, desespoir, badass, emotion, silence.
 Le premier passage commence au paragraphe 0 ; change seulement quand l'émotion change vraiment (en général 3 à 10 par chapitre) ; "combat" pour l'action physique, "epique" pour le triomphe ou la détermination, "tension" pour la menace ou l'attente, "mystere" pour l'étrange ou l'inconnu, "desespoir" pour la ruine, le deuil ou l'impuissance face à la fin du monde, "badass" quand le héros domine avec assurance ou arrogance, "emotion" pour les moments les plus bouleversants (sacrifice, adieu, révélation), à garder pour les vrais sommets.
@@ -590,13 +597,16 @@ Réponds UNIQUEMENT avec un objet JSON de cette forme :
 {"ambiances":[{"p":0,"m":"calme"},{"p":14,"m":"tension"}],"personnages":[{"nom":"...","alias":["..."],"faits":["..."]}],"resume":"..."}
 
 ${txt}`;
-  try{let v=await sample.json(prompt,{modelTier:'default'});const am=Array.isArray(v)?v:(v?.ambiances||v?.marks||[]);
+  try{let v=null,lastE=null;
+    for(const [pr,tier] of [[mkP(txtFull),'default'],[mkP(txtShort),'default'],[mkP(txtShort),'quick']]){
+      try{v=await sample.json(pr,{modelTier:tier});if(v&&(Array.isArray(v)?v.length:(v.ambiances||v.marks)))break;v=null}catch(e){lastE=e;if(e.code==='rate_limited'||e.code==='not_granted')throw e}}
+    if(!v)throw lastE||{message:'réponse vide'};const am=Array.isArray(v)?v:(v?.ambiances||v?.marks||[]);
     const nm=am.filter(o=>M[o.m]&&Number.isInteger(o.p)&&o.p>=0&&o.p<c.paras.length).map(o=>({i:o.p,f:0,m:o.m}));
     if(!nm.length)throw {message:'Réponse vide'};
     if(Array.isArray(v?.personnages))mergeCast(c.book,idx,v.personnages);if(typeof v?.resume==='string')c.sum=v.resume.slice(0,600);
     c.marks=nm;const keep=ch;ch=c;await saveCh();ch=keep;if(ch===c){marks=c.marks;openCh(c.id)}ok=true;
     if(!tc&&!playing)start();toast(nm.length+' ambiances et '+(v?.personnages?.length||0)+' personnages');$('#hint').style.display='none';
-  }catch(e){$('#hint').textContent=e.code==='rate_limited'?'Trop de demandes, réessaie dans un moment.':e.code==='not_granted'?'Analyse non autorisée.':'L’analyse a échoué. Tu peux placer les ambiances à la main.';
+  }catch(e){$('#hint').textContent=e.code==='rate_limited'?'Trop de demandes, réessaie dans un moment.':e.code==='not_granted'?'Analyse non autorisée.':'L’analyse a échoué ('+(e.code||e.message||'erreur inconnue')+'). Tu peux placer les ambiances à la main.';
     if(e.code==='not_granted')sample=null;sample&&(bk.err=e.code||'x')}
   busy=false;return ok;
 }
@@ -926,6 +936,7 @@ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{view=b.datas
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+view));
   $('#add').style.display=view==='read'?'':'none';if(view==='ppl')pplList();if(view==='read'){layout();onScroll()}});
 
+document.body.classList.toggle('edit',!!set.edit);
 (async()=>{
   const demoMarks=ls.get('ws-demo',null)||DEMO.map((p,i)=>(i===0||DEMO[i-1].m!==p.m)?{i,f:0,m:p.m}:null).filter(Boolean);
   chs=[{id:'demo',name:ls.get('ws-demoname','Démo (exemple)'),demo:true,marks:demoMarks}];
