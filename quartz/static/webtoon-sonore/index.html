@@ -184,7 +184,11 @@ const MOODS=[
  {k:'combat',n:'Combat',c:'#ff5a4e',d:'140 BPM, basse pulsée et batterie',r:.15},
  {k:'epique',n:'Épique',c:'#ffc23d',d:'Grands accords et toms, ré mineur',r:.5},
  {k:'mystere',n:'Mystère',c:'#3fd0d9',d:'Cloches étranges, drone froid',r:.9},
+ {k:'desespoir',n:'Désespoir',c:'#c96a4a',d:'Monde en ruine, deuil, apocalypse',r:.9},
+ {k:'badass',n:'Badass',c:'#ff8a1f',d:'Le héros écrase tout, avec le sourire',r:.2},
+ {k:'emotion',n:'Émotion',c:'#f38fd0',d:'Moments bouleversants, chants permis',r:.8},
  {k:'silence',n:'Silence',c:'#8a8f98',d:'Coupe la musique en fondu',r:0}];
+const FALL={desespoir:'tension',badass:'combat',emotion:'triste'};
 const M=Object.fromEntries(MOODS.map(m=>[m.k,m]));
 const $=s=>document.querySelector(s);
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -251,8 +255,8 @@ function tick(){
   const t=ctx.currentTime,la=document.hidden?1.6:.2;
   MOODS.forEach(m=>{const b=buses[m.k];if(!b.live)return;
     if(b.off&&t>b.off){b.live=false;b.off=0;if(custom[m.k]?.el)custom[m.k].el.pause();return}
-    if(custom[m.k]||!PAT[m.k])return;
-    const P=PAT[m.k],sp=60/P.bpm/4;if(b.next<t)b.next=t+.05;
+    if(custom[m.k]||!(PAT[m.k]||PAT[FALL[m.k]]))return;
+    const P=PAT[m.k]||PAT[FALL[m.k]],sp=60/P.bpm/4;if(b.next<t)b.next=t+.05;
     while(b.next<t+la){P.f(b.step,b.next,b.g,sp);b.step++;b.next+=sp}});
 }
 function applyGains(){
@@ -456,8 +460,8 @@ async function analyse(manual){
   const prev=$('#curn').textContent;$('#hint').style.display='block';$('#hint').textContent='Claude lit le chapitre et place les ambiances…';
   const txt=c.paras.map((t,i)=>i+': '+t.slice(0,600)).join('\n');
   const prompt=`Tu es le compositeur de la bande-son d'un roman. Voici un chapitre, un paragraphe par ligne, chaque ligne précédée de son numéro.
-Découpe-le en passages d'ambiance musicale. Ambiances possibles : calme, triste, tension, combat, epique, mystere, silence.
-Règles : le premier passage commence au paragraphe 0 ; mets un changement seulement quand l'émotion change vraiment (en général 3 à 10 par chapitre) ; "combat" pour l'action physique, "epique" pour les moments de triomphe ou de détermination, "tension" pour la menace ou l'attente, "mystere" pour l'étrange ou l'inconnu.
+Découpe-le en passages d'ambiance musicale. Ambiances possibles : calme, triste, tension, combat, epique, mystere, desespoir, badass, emotion, silence.
+Règles : le premier passage commence au paragraphe 0 ; mets un changement seulement quand l'émotion change vraiment (en général 3 à 10 par chapitre) ; "combat" pour l'action physique, "epique" pour les moments de triomphe ou de détermination, "tension" pour la menace ou l'attente, "mystere" pour l'étrange ou l'inconnu, "desespoir" pour la ruine, le deuil ou l'impuissance face à la fin du monde, "badass" quand le héros domine avec assurance ou arrogance, "emotion" pour les moments les plus bouleversants (sacrifice, adieu, révélation), à garder pour les vrais sommets.
 Réponds UNIQUEMENT avec un tableau JSON, par exemple [{"p":0,"m":"calme"},{"p":14,"m":"tension"}].
 
 ${txt}`;
@@ -491,7 +495,9 @@ $('#fd').oninput=e=>{set.fade=+e.target.value;$('#fdv').textContent=set.fade+' s
 
 /* ---------- Spotify ---------- */
 const sp=Object.assign({cid:'',tok:'',exp:0,rt:'',on:false,map:{},pls:[]},ls.get('ws-sp',{}));sp.t=0;sp.last=null;
-const spSave=()=>ls.set('ws-sp',{cid:sp.cid,tok:sp.tok,exp:sp.exp,rt:sp.rt,on:sp.on,map:sp.map});
+const spSave=()=>ls.set('ws-sp',{cid:sp.cid,tok:sp.tok,exp:sp.exp,rt:sp.rt,on:sp.on,map:sp.map,scope:sp.scope||''});
+const SCOPES='user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-top-read';
+const spHas=x=>(sp.scope||'').split(' ').includes(x);
 const onClaude=!!window.claude||/claude|anthropic/.test(location.hostname);
 const REDIR=location.origin+location.pathname.replace(/index\.html$/,'');
 function spOn(){return sp.on&&!!sp.rt}
@@ -500,12 +506,12 @@ async function spLogin(){
   const v=b64u(crypto.getRandomValues(new Uint8Array(48)));ls.set('ws-spv',v);
   const ch2=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
   const q=new URLSearchParams({response_type:'code',client_id:sp.cid,redirect_uri:REDIR,code_challenge_method:'S256',code_challenge:ch2,
-    scope:'user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative'});
+    scope:SCOPES});
   location.href='https://accounts.spotify.com/authorize?'+q}
 async function spToken(body){
   const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:sp.cid,...body})});
   const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error||'Connexion Spotify refusée');
-  sp.tok=j.access_token;sp.exp=Date.now()+(j.expires_in-60)*1000;if(j.refresh_token)sp.rt=j.refresh_token;spSave()}
+  sp.tok=j.access_token;if(j.scope)sp.scope=j.scope;sp.exp=Date.now()+(j.expires_in-60)*1000;if(j.refresh_token)sp.rt=j.refresh_token;spSave()}
 async function spApi(method,path,body,retry){
   if(!sp.tok||Date.now()>sp.exp)await spToken({grant_type:'refresh_token',refresh_token:sp.rt});
   const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{Authorization:'Bearer '+sp.tok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -518,6 +524,173 @@ async function spPlaylists(){const out=[];let url='/me/playlists?limit=50';
   sp.pls=out}
 async function spDevice(){const j=await spApi('GET','/me/player/devices');const d=j.devices||[];
   return (d.find(x=>x.is_active)||d.find(x=>x.type==='Smartphone')||d[0]||{}).id}
+/* Playlists proposées : titre|artiste (|c = classique, interprète libre) */
+const PLAY={
+calme:`First Steps|Lena Raine
+Reflection|Lena Raine
+City Ruins - Rays of Light|Keiichi Okabe
+Peaceful Sleep|Keiichi Okabe
+Memories of Dust|Keiichi Okabe
+Dirtmouth|Christopher Larkin
+Travelers|Andrew Prahlow
+Home|Toby Fox
+Nascence|Austin Wintory
+Sweden|C418
+Mice on Venus|C418
+Aerith's Theme|Nobuo Uematsu
+Clair de lune|Debussy|c
+Gymnopédie No. 1|Satie|c
+Merry Christmas Mr. Lawrence|Ryuichi Sakamoto`,
+triste:`Snow in Summer|Keiichi Okabe
+Ori, Lost in the Storm|Gareth Coker
+To Zanarkand|Nobuo Uematsu
+Resting Grounds|Christopher Larkin
+Undertale|Toby Fox
+His Theme|Toby Fox
+One Summer's Day|Joe Hisaishi
+Cornfield Chase|Hans Zimmer
+Stay|Hans Zimmer
+Elegy for Dunkirk|Dario Marianelli
+Nuvole bianche|Ludovico Einaudi
+Adagio for Strings|Barber|c
+Moonlight Sonata|Beethoven|c
+Prelude in E minor|Chopin|c
+On the Nature of Daylight|Max Richter`,
+tension:`Wretched Weaponry|Keiichi Okabe
+Scattered and Lost|Lena Raine
+Playground|Bea Miller
+Why So Serious?|Hans Zimmer
+Dream Is Collapsing|Hans Zimmer
+No Time for Caution|Hans Zimmer
+Lux Aeterna|Clint Mansell
+The Unseen Ones|Darren Korb
+Crystal Peaks|Christopher Larkin
+Soul Sanctum|Christopher Larkin
+Stranger Things|Kyle Dixon
+The Beast|Jóhann Jóhannsson
+Tick of the Clock|Chromatics
+Mind Heist|Zack Hemsey
+Ruins|Toby Fox`,
+combat:`Devil Trigger|Casey Edwards
+Subhuman|Kota Suzuki
+Bipolar Nightmare|Keiichi Okabe
+A Beautiful Song|Keiichi Okabe
+Confronting Myself|Lena Raine
+Mantis Lords|Christopher Larkin
+Hornet|Christopher Larkin
+Out of Tartarus|Darren Korb
+God of the Dead|Darren Korb
+BFG Division|Mick Gordon
+Rip & Tear|Mick Gordon
+Rules of Nature|Jamie Christopherson
+Megalovania|Toby Fox
+Last Surprise|Shoji Meguro
+Mass Destruction|Shoji Meguro`,
+epique:`Vogel im Käfig|Hiroyuki Sawano
+Heart of Courage|Two Steps From Hell
+Protectors of the Earth|Two Steps From Hell
+Victory|Two Steps From Hell
+Radiance|Christopher Larkin
+Sealed Vessel|Christopher Larkin
+Reach for the Summit|Lena Raine
+Birth of a Wish|Keiichi Okabe
+Elden Ring|Tsukasa Saitoh
+Soul of Cinder|Yuka Kitamura
+Rivers in the Desert|Shoji Meguro
+Legends Never Die|League of Legends
+Mars, the Bringer of War|Holst|c
+O Fortuna|Orff|c
+Dies irae|Verdi|c`,
+mystere:`Copied City|Keiichi Okabe
+The Tower|Keiichi Okabe
+Alien Manifestation|Keiichi Okabe
+Possessed by Disease|Keiichi Okabe
+City of Tears|Christopher Larkin
+Greenpath|Christopher Larkin
+Firelink Shrine|Motoi Sakuraba
+Majula|Motoi Sakuraba
+Hunter's Dream|Ryan Amon
+Waterfall|Toby Fox
+Resurrections|Lena Raine
+The Sixth Station|Joe Hisaishi
+Subwoofer Lullaby|C418
+Ki|C418
+Gnossienne No. 1|Satie|c`,
+desespoir:`Vague Hope (Cold Rain)|Keiichi Okabe
+Kainé / Despair|Keiichi Okabe
+Grandma (Destruction)|Keiichi Okabe
+Gwyn, Lord of Cinder|Motoi Sakuraba
+Nameless Song|Motoi Sakuraba
+Dark Souls III|Yuka Kitamura
+The Last of Us|Gustavo Santaolalla
+YouSeeBIGGIRL/T:T|Hiroyuki Sawano
+Mountains|Hans Zimmer
+Never Forget|Martin O'Donnell
+Blade Runner Blues|Vangelis
+The Host of Seraphim|Dead Can Dance
+Lacrimosa|Mozart|c
+Adagio in G minor|Albinoni|c
+Requiem for a Dream|Clint Mansell`,
+badass:`Bury the Light|Casey Edwards
+Shall Never Surrender|Shawn McPherson
+It Has to Be This Way|Jamie Christopherson
+The Only Thing They Fear Is You|Mick Gordon
+Enemy|Imagine Dragons
+Paint The Town Blue|Ashnikko
+Heavy Is the Crown|Linkin Park
+GODS|NewJeans
+RISE|League of Legends
+LEveL|SawanoHiroyuki[nZk]
+DARK ARIA <LV2>|SawanoHiroyuki[nZk]
+Kaikai Kitan|Eve
+SPECIALZ|King Gnu
+Life Will Change|Shoji Meguro
+Wake Up, Get Up, Get Out There|Shoji Meguro`,
+emotion:`Weight of the World|Keiichi Okabe
+Kainé / Salvation|Keiichi Okabe
+Song of the Ancients / Atonement|Keiichi Okabe
+Ashes of Dreams|Keiichi Okabe
+Good Riddance|Darren Korb
+In the Blood|Darren Korb
+Ma Meilleure Ennemie|Stromae
+Goodbye|Ramsey
+Still Here|Digital Daggers
+Time|Hans Zimmer
+14.3 Billion Years|Andrew Prahlow
+All Gone (No Escape)|Gustavo Santaolalla
+Kamado Tanjiro no Uta|Go Shiina
+Sparkle|RADWIMPS
+Exhale|Lena Raine`};
+const BAD=/remix|cover|lo-?fi|8.?bit|tribute|karaoke|nightcore|slowed|sped up|piano ver|orchestral ver|music box|acoustic|rendition|epic version|ringtone/i;
+const nrm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+async function spFind(title,artist,cls){
+  const j=await spApi('GET','/search?type=track&limit=10&q='+encodeURIComponent(title+' '+artist));const it=j?.tracks?.items||[];
+  const T=nrm(title),A=nrm(artist);
+  const tOk=t=>{const n=nrm(t.name);return n===T||n.startsWith(T+' ')||n.includes(T)};
+  const aOk=t=>t.artists.some(a=>{const n=nrm(a.name);return n&&(n.includes(A)||A.includes(n))});
+  const bad=t=>BAD.test(t.name+' '+t.album.name)&&!BAD.test(title);
+  const hit=it.find(t=>tOk(t)&&aOk(t)&&!bad(t))||(cls&&it.find(t=>tOk(t)&&!bad(t)))||it.find(t=>tOk(t)&&aOk(t));
+  return hit?hit.uri:null}
+async function spTry(calls){let last;for(const [m,p,b] of calls){try{return await spApi(m,p,b)}catch(e){last=e;if(e.status!==404&&e.status!==403&&e.status!==405)throw e}}throw last}
+async function spBuild(out){
+  const st=t=>{out.textContent=t};const me=await spApi('GET','/me');await spPlaylists();const rep=[];
+  for(const m of MOODS.filter(m=>PLAY[m.k])){
+    const name='Webtoon Sonore – '+m.n,lines=PLAY[m.k].split('\n').map(l=>l.split('|'));const uris=[],miss=[];
+    for(const [i,[t,a,c]] of lines.entries()){st(`${m.n} : recherche ${i+1}/${lines.length}…`);
+      try{const u=await spFind(t,a,!!c);if(u&&!uris.includes(u))uris.push(u);else miss.push(t)}catch(e){if(e.status===429){await new Promise(r=>setTimeout(r,3000))}miss.push(t)}}
+    st(`${m.n} : création de la playlist…`);
+    let pl=sp.pls.find(p=>p.name===name);
+    if(!pl){const body={name,public:false,description:'Ambiance « '+m.n+' » pour Webtoon Sonore'};
+      const j=await spTry([['POST','/me/playlists',body],['POST','/users/'+encodeURIComponent(me.id)+'/playlists',body]]);pl={id:j.id,uri:j.uri,name}}
+    await spTry([['PUT','/playlists/'+pl.id+'/items',{uris}],['PUT','/playlists/'+pl.id+'/tracks',{uris}]]);
+    pl.total=uris.length;sp.map[m.k]=pl;spSave();rep.push(`${m.n} : ${uris.length}/${lines.length}`+(miss.length?` (pas trouvé : ${miss.join(', ')})`:''))}
+  await spPlaylists();st('Playlists prêtes ✓\n'+rep.join('\n'));sp.last=null;if(playing)spSched(0)}
+async function spTaste(){
+  const L=[];const grab=async(path,max,f)=>{let url=path;const o=[];while(url&&o.length<max){const j=await spApi('GET',url);o.push(...(j.items||[]).map(f).filter(Boolean));url=j.next?j.next.replace('https://api.spotify.com/v1',''):null}return o};
+  try{L.push('ARTISTES PRÉFÉRÉS :',(await grab('/me/top/artists?limit=50&time_range=long_term',50,a=>a.name)).join(', '))}catch(e){}
+  try{L.push('','TOP TITRES :',...(await grab('/me/top/tracks?limit=50&time_range=long_term',50,t=>t.name+' — '+t.artists.map(a=>a.name).join(', '))))}catch(e){}
+  try{L.push('','TITRES LIKÉS :',...(await grab('/me/tracks?limit=50',300,x=>x.track&&(x.track.name+' — '+x.track.artists.map(a=>a.name).join(', ')))))}catch(e){}
+  return L.join('\n')}
 function spSched(d){clearTimeout(sp.t);if(!spOn())return;sp.t=setTimeout(spApply,d)}
 async function spApply(){
   try{if(!playing||cur==='silence'){if(sp.last!=='pause'){sp.last='pause';await spApi('PUT','/me/player/pause').catch(()=>{})}return}
@@ -527,6 +700,7 @@ async function spApply(){
     const k=cur;await spApi('PUT','/me/player/shuffle?state=true&device_id='+dev).catch(()=>{});
     await spApi('PUT','/me/player/play?device_id='+dev,{context_uri:pl.uri,...(pl.total>1?{offset:{position:Math.random()*pl.total|0}}:{})});sp.last=k;
   }catch(e){toast(e.reason==='PREMIUM_REQUIRED'?'Spotify Premium requis':e.status===404?'Ouvre l’app Spotify sur ton téléphone, puis relance':e.message)}}
+function spUI2(){const o=$('#spbuild pre')?.textContent;spUI();const n=$('#spbuild pre');if(n&&o)n.textContent=o}
 function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.innerHTML=html;x.appendChild(e);return e};
   add('h3','Spotify');
   if(onClaude){add('p','Spotify ne fonctionne pas depuis claude.ai. Ouvre la <b>version GitHub</b> de l’app pour lancer tes playlists Spotify.');return}
@@ -539,7 +713,22 @@ function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{cons
     b.onclick=()=>{sp.cid=$('#spcid').value.trim();if(!/^[0-9a-f]{32}$/i.test(sp.cid))return toast('Client ID invalide (32 caractères)');spSave();spLogin()};r.appendChild(b);return}
   const ck=add('label','','ck');const ci=document.createElement('input');ci.type='checkbox';ci.id='spon';ci.checked=sp.on;ck.append(ci,document.createTextNode('Utiliser Spotify au lieu des musiques de l’app'));
   ci.onchange=()=>{sp.on=ci.checked;spSave();sp.last=null;applyGains();if(sp.on){if(playing)spSched(0)}else{spApi('PUT','/me/player/pause').catch(()=>{});if(playing){initAudio();ctx.resume();applyGains()}}};
-  add('p','Garde l’app Spotify ouverte en arrière-plan. Choisis une playlist par ambiance :');
+  if(!spHas('playlist-modify-private')||!spHas('user-top-read')){add('p','<b>Nouveau :</b> pour créer les playlists et lire tes goûts, reconnecte Spotify une fois (nouvelles permissions).');
+    const rr=add('div','','row');const rb=document.createElement('button');rb.className='b pr';rb.textContent='Reconnecter Spotify';rb.onclick=spLogin;rr.appendChild(rb)}
+  else{const bx=add('div','','');bx.id='spbuild';
+    const r1=document.createElement('div');r1.className='row';
+    const bb=document.createElement('button');bb.className='b pr';bb.textContent=Object.keys(sp.map).length?'Recréer les playlists Webtoon Sonore':'Créer les playlists Webtoon Sonore';
+    const tb=document.createElement('button');tb.className='b';tb.textContent='Copier mes goûts pour Claude';
+    r1.append(bb,tb);bx.appendChild(r1);
+    const out=document.createElement('pre');out.style.cssText='white-space:pre-wrap;color:var(--mu);font:14px/1.4 Barlow,sans-serif;margin:10px 0 0';bx.appendChild(out);
+    const det=document.createElement('details');det.innerHTML='<summary style="cursor:pointer;min-height:32px">Voir les morceaux prévus</summary>';
+    MOODS.filter(m=>PLAY[m.k]).forEach(m=>{const h=document.createElement('p');h.innerHTML='<b></b><br>';h.firstChild.textContent=m.n;h.firstChild.style.color=m.c;h.append(PLAY[m.k].split('\n').map(l=>{const [t,a]=l.split('|');return t+' — '+a}).join(' · '));det.appendChild(h)});
+    bx.appendChild(det);
+    bb.onclick=async()=>{bb.disabled=tb.disabled=true;try{await spBuild(out)}catch(e){out.textContent='Erreur : '+e.message}bb.disabled=tb.disabled=false;spUI2()};
+    tb.onclick=async()=>{tb.textContent='Lecture de tes goûts…';const t=await spTaste();
+      out.textContent='';const ta=document.createElement('textarea');ta.className='ti';ta.id='taste';ta.readOnly=true;ta.value=t;ta.style.minHeight='160px';out.appendChild(ta);
+      try{await navigator.clipboard.writeText(t);tb.textContent='Copié ! Colle-le à Claude'}catch(e){tb.textContent='Sélectionne le texte ci-dessous et copie-le'}}}
+  add('p','Garde l’app Spotify ouverte en arrière-plan. Une playlist par ambiance :');
   if(!sp.pls.length){const r=add('div','','row');const b=document.createElement('button');b.className='b';b.textContent='Charger mes playlists';
     b.onclick=async()=>{b.textContent='Chargement…';try{await spPlaylists();spUI()}catch(e){toast(e.message);b.textContent='Réessayer'}};r.appendChild(b)}
   else MOODS.filter(m=>m.k!=='silence').forEach(m=>{const d=add('div','','spm');d.style.setProperty('--c',m.c);const l=document.createElement('span');l.textContent=m.n;
