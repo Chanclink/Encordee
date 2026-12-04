@@ -640,7 +640,11 @@ Peaceful Sleep|NieR
 Sweden|C418
 Wet Hands|C418
 Clair de lune|Debussy|c
-Gymnopédie No. 1|Satie|c`,
+Gymnopédie No. 1|Satie|c
+--
+Bellhart|Christopher Larkin
+Star Rail|HOYO-MiX
+Mice on Venus|C418`,
 triste:`Lost Voice|Lorien Testard
 Resting Grounds|Christopher Larkin
 His Theme|Toby Fox
@@ -652,10 +656,14 @@ Time to Say Goodbye|Jeff Williams
 What Was I Made For?|Billie Eilish
 Snow in Summer|NieR
 To Zanarkand|Nobuo Uematsu
-Max & Chloe|Jonathan Morali
+Aerith's Theme|Nobuo Uematsu
 Stay|Hans Zimmer
 Moonlight Sonata|Beethoven|c
-Prelude in E minor|Chopin|c`,
+Prelude in E minor|Chopin|c
+--
+Kara Main Theme|Philip Sheppard
+Nuvole bianche|Ludovico Einaudi
+Max & Chloe|Jonathan Morali`,
 tension:`Wasteland|Arcane
 Playground|Bea Miller
 Crisis City|SEGA
@@ -670,7 +678,11 @@ Why So Serious?|Hans Zimmer
 The Beast|Jóhann Jóhannsson
 Tick of the Clock|Chromatics
 Nightcall|Kavinsky
-No Time for Caution|Hans Zimmer`,
+No Time for Caution|Hans Zimmer
+--
+Soul Sanctum|Christopher Larkin
+Mind Heist|Zack Hemsey
+Dream Is Collapsing|Hans Zimmer`,
 combat:`Robe de Jour|Lorien Testard
 Cogwork Dancers|Christopher Larkin
 Hornet|Christopher Larkin
@@ -685,7 +697,11 @@ Confronting Myself|Lena Raine
 Undefeatable|SEGA
 Bipolar Nightmare|NieR
 BFG Division|Mick Gordon
-Derezzed|Daft Punk`,
+Derezzed|Daft Punk
+--
+Mantis Lords|Christopher Larkin
+Crawl|NAOKI
+Out of Tartarus|Darren Korb`,
 epique:`To Ashes and Blood|Woodkid
 The Reacher - Vers le Sommet|Lorien Testard
 Lumière|Lorien Testard
@@ -695,12 +711,17 @@ Radiance|Christopher Larkin
 Hopes and Dreams|Toby Fox
 Interstellar Journey|HOYO-MiX
 Wildfire|HOYO-MiX
-Live and Learn|Crush 40
+Live & Learn|Crush 40
 You Say Run|Yuki Hayashi
 Phoenix|League of Legends
 Outro|M83
 Vogel im Käfig|Hiroyuki Sawano
-The Final Battle|Tsukasa Saitoh`,
+The Final Battle|Tsukasa Saitoh
+--
+Heart of Courage|Two Steps From Hell
+Awaken|League of Legends
+Warriors|Imagine Dragons
+Victory|Two Steps From Hell`,
 mystere:`Veridis Quo|Daft Punk
 Hanezeve Caradhina|Kevin Penkin
 Everything In Its Right Place|Radiohead
@@ -715,7 +736,11 @@ Resurrections|Lena Raine
 Copied City|NieR
 Visages - Idéal Mental|Lorien Testard
 Ki|C418
-Gnossienne No. 1|Satie|c`,
+Gnossienne No. 1|Satie|c
+--
+Hunter's Dream|Ryan Amon
+The Tower|NieR
+Waterfall|Toby Fox`,
 desespoir:`Exit Music (For A Film)|Radiohead
 How to Disappear Completely|Radiohead
 No Time To Die|Billie Eilish
@@ -730,7 +755,11 @@ What Have They Done To Us|Arcane
 The Host of Seraphim|Dead Can Dance
 Solitude|M83
 Lacrimosa|Mozart|c
-Adagio in G minor|Albinoni|c`,
+Adagio in G minor|Albinoni|c
+--
+Kainé / Despair|NieR
+Requiem for a Dream|Clint Mansell
+Blade Runner Blues|Vangelis`,
 badass:`Bury the Light|Casey Edwards
 Smell of the Game|Daisuke Ishiwatari
 Ties That Bind|2XKO
@@ -745,7 +774,12 @@ His World|Zebrahead
 Iron Lotus|Mili
 DARK ARIA <LV2>|SawanoHiroyuki[nZk]
 Rules of Nature|Jamie Christopherson
-Burn It All Down|PVRIS`,
+Burn It All Down|PVRIS
+--
+Heavy Is the Crown|Linkin Park
+Life Will Change|Shoji Meguro
+GODS|NewJeans
+It Has to Be This Way|Jamie Christopherson`,
 emotion:`Une vie à t'aimer|Lorien Testard
 Alicia|Lorien Testard
 Aux Lendemains non Écrits|Lorien Testard
@@ -760,30 +794,38 @@ Don't Forget|Toby Fox
 14.3 Billion Years|Andrew Prahlow
 Farewell|Lena Raine
 First Breath After Coma|Explosions In The Sky
-Through Patches of Violet|Mili`};
+Through Patches of Violet|Mili
+--
+Your Hand in Mine|Explosions In The Sky
+Still Here|League of Legends
+Time|Hans Zimmer`};
 const BAD=/remix|cover|lo-?fi|8.?bit|tribute|karaoke|nightcore|slowed|sped up|piano ver|orchestral ver|music box|acoustic|rendition|epic version|ringtone/i;
 const nrm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 async function spFind(title,artist,cls){
-  const j=await spApi('GET','/search?type=track&limit=10&q='+encodeURIComponent(title+' '+artist));const it=j?.tracks?.items||[];
-  const T=nrm(title),A=nrm(artist);
+  const T=nrm(title),A=nrm(artist);let it=[];
+  for(const q of [title+' '+artist,'track:"'+title+'" artist:"'+artist+'"','track:"'+title+'" '+artist,title]){
+    const j=await spApi('GET','/search?type=track&limit=10&q='+encodeURIComponent(q));it=j?.tracks?.items||[];if(pickT(it))break}
+  return pickT(it)?.uri||null;
+  function pickT(it){
   const tOk=t=>{const n=nrm(t.name);return n===T||n.startsWith(T+' ')||n.includes(T)};
   const aOk=t=>t.artists.some(a=>{const n=nrm(a.name);return n&&(n.includes(A)||A.includes(n))})||nrm(t.album.name).includes(A);
   const bad=t=>BAD.test(t.name+' '+t.album.name)&&!BAD.test(title);
-  const hit=it.find(t=>tOk(t)&&aOk(t)&&!bad(t))||(cls&&it.find(t=>tOk(t)&&!bad(t)))||it.find(t=>tOk(t)&&aOk(t));
-  return hit?hit.uri:null}
+  return it.find(t=>tOk(t)&&aOk(t)&&!bad(t))||(cls&&it.find(t=>tOk(t)&&!bad(t)))||it.find(t=>tOk(t)&&aOk(t))}}
 async function spTry(calls){let last;for(const [m,p,b] of calls){try{return await spApi(m,p,b)}catch(e){last=e;if(e.status!==404&&e.status!==403&&e.status!==405)throw e}}throw last}
 async function spBuild(out){
   const st=t=>{out.textContent=t};const me=await spApi('GET','/me');await spPlaylists();const rep=[];
   for(const m of MOODS.filter(m=>PLAY[m.k])){
-    const name='Webtoon Sonore – '+m.n,lines=PLAY[m.k].split('\n').map(l=>l.split('|'));const uris=[],miss=[];
-    for(const [i,[t,a,c]] of lines.entries()){st(`${m.n} : recherche ${i+1}/${lines.length}…`);
-      try{const u=await spFind(t,a,!!c);if(u&&!uris.includes(u))uris.push(u);else miss.push(t)}catch(e){if(e.status===429){await new Promise(r=>setTimeout(r,3000))}miss.push(t)}}
+    const name='Webtoon Sonore – '+m.n,all=PLAY[m.k].split('\n'),cut=all.indexOf('--'),main=(cut<0?all:all.slice(0,cut)).map(l=>l.split('|')),res=(cut<0?[]:all.slice(cut+1)).map(l=>l.split('|'));
+    const GOAL=main.length,uris=[],miss=[],used=[];
+    for(const [i,[t,a,c]] of [...main,...res].entries()){if(uris.length>=GOAL)break;const isRes=i>=main.length;st(`${m.n} : ${isRes?'réserve':'recherche'} ${uris.length+1}/${GOAL}…`);
+      try{const u=await spFind(t,a,!!c);if(u&&!uris.includes(u)){uris.push(u);if(isRes)used.push(t)}else if(!isRes)miss.push(t)}catch(e){if(e.status===429){await new Promise(r=>setTimeout(r,3000))}if(!isRes)miss.push(t)}}
+    const lines=main;
     st(`${m.n} : création de la playlist…`);
     let pl=sp.pls.find(p=>p.name===name);
     if(!pl){const body={name,public:false,description:'Ambiance « '+m.n+' » pour Webtoon Sonore'};
       const j=await spTry([['POST','/me/playlists',body],['POST','/users/'+encodeURIComponent(me.id)+'/playlists',body]]);pl={id:j.id,uri:j.uri,name}}
     await spTry([['PUT','/playlists/'+pl.id+'/items',{uris}],['PUT','/playlists/'+pl.id+'/tracks',{uris}]]);
-    pl.total=uris.length;sp.map[m.k]=pl;spSave();rep.push(`${m.n} : ${uris.length}/${lines.length}`+(miss.length?` (pas trouvé : ${miss.join(', ')})`:''))}
+    pl.total=uris.length;sp.map[m.k]=pl;spSave();rep.push(`${m.n} : ${uris.length}/${GOAL}`+(miss.length?` (pas trouvé : ${miss.join(', ')}${used.length?' ; remplacé par : '+used.join(', '):''})`:''))}
   await spPlaylists();st('Playlists prêtes ✓\n'+rep.join('\n'));sp.last=null;if(playing)spSched(0)}
 async function spTaste(){
   const L=[];const grab=async(path,max,f)=>{let url=path;const o=[];while(url&&o.length<max){const j=await spApi('GET',url);o.push(...(j.items||[]).map(f).filter(Boolean));url=j.next?j.next.replace('https://api.spotify.com/v1',''):null}return o};
@@ -822,7 +864,7 @@ function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{cons
     r1.append(bb,tb);bx.appendChild(r1);
     const out=document.createElement('pre');out.style.cssText='white-space:pre-wrap;color:var(--mu);font:14px/1.4 Barlow,sans-serif;margin:10px 0 0';bx.appendChild(out);
     const det=document.createElement('details');det.innerHTML='<summary style="cursor:pointer;min-height:32px">Voir les morceaux prévus</summary>';
-    MOODS.filter(m=>PLAY[m.k]).forEach(m=>{const h=document.createElement('p');h.innerHTML='<b></b><br>';h.firstChild.textContent=m.n;h.firstChild.style.color=m.c;h.append(PLAY[m.k].split('\n').map(l=>{const [t,a]=l.split('|');return t+' — '+a}).join(' · '));det.appendChild(h)});
+    MOODS.filter(m=>PLAY[m.k]).forEach(m=>{const h=document.createElement('p');h.innerHTML='<b></b><br>';h.firstChild.textContent=m.n;h.firstChild.style.color=m.c;h.append(PLAY[m.k].split('\n').filter(l=>l!=='--').map(l=>{const [t,a]=l.split('|');return t+' — '+a}).join(' · '));det.appendChild(h)});
     bx.appendChild(det);
     bb.onclick=async()=>{bb.disabled=tb.disabled=true;try{await spBuild(out)}catch(e){out.textContent='Erreur : '+e.message}bb.disabled=tb.disabled=false;spUI2()};
     tb.onclick=async()=>{tb.textContent='Lecture de tes goûts…';const t=await spTaste();
