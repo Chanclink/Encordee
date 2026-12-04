@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Webtoon Sonore</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap">
+<style>
+/* VOICE everyday, night-time reading, calm chrome so the panels lead
+   IDEA a film cue sheet laid along a scrolling comic strip
+   PICTURE the strip itself with coloured mood cues, plus a ribbon map of the whole chapter on the right edge
+   COLOUR ink-black ground, white ink, one colour per mood; the current mood tints the player
+   TYPE Barlow Condensed 700 + Barlow
+   LAYOUT one-screen app: slim header with tabs, reader fills, ribbon on right edge, player docked at bottom */
+:root{color-scheme:dark;--bg:#0d0e12;--pn:#16181e;--pn2:#20232b;--ln:#2e323c;--ink:#eef0f4;--mu:#a0a6b1;--m:#8a8f98}
+html,body{height:100%;margin:0}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header{display:flex;align-items:center;gap:10px;padding:8px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));padding-top:max(8px,env(safe-area-inset-top));background:var(--pn);border-bottom:1px solid var(--ln)}
+.logo{display:flex;align-items:center;gap:8px;font:700 22px/1 'Barlow Condensed',sans-serif;white-space:nowrap}
+.eq{display:flex;align-items:flex-end;gap:2px;height:18px}
+.eq i{width:4px;height:40%;background:var(--m);border-radius:2px;transition:background .6s}
+.playing .eq i{animation:eq .9s ease-in-out infinite alternate}
+.eq i:nth-child(2){animation-delay:-.3s!important;height:80%}.eq i:nth-child(3){animation-delay:-.6s!important;height:60%}.eq i:nth-child(4){animation-delay:-.15s!important}
+@keyframes eq{from{height:20%}to{height:100%}}
+@media(prefers-reduced-motion:reduce){.playing .eq i{animation:none}}
+.tabs{display:flex;margin-left:auto;background:var(--bg);border-radius:12px;padding:3px;gap:2px}
+.tabs button{border:0;background:none;border-radius:9px;padding:0 12px;min-height:40px;font-weight:600;font-size:15px;color:var(--mu)}
+.tabs button.on{background:var(--pn2);color:var(--ink)}
+main{position:relative;overflow:hidden}
+.view{position:absolute;inset:0;display:none}
+.view.on{display:block}
+#rd{height:100%;overflow-y:auto;overscroll-behavior:contain;padding-right:20px}
+#trk{position:relative;max-width:720px;margin:0 auto;min-height:100%}
+#trk.tx{max-width:680px;padding:64px 22px 40px 34px;font:18px/1.75 Literata,Georgia,serif;color:#e6e2da}
+#trk.tx p{margin:0 0 1em}
+#trk.tx h3{font:600 26px/1.2 Literata,Georgia,serif;margin:0 0 1.2em;color:#fff}
+.nx{display:flex;justify-content:center;padding:28px 16px 60px}
+#ai{margin-top:14px;padding:14px;border-radius:12px;border:1px solid var(--ln);background:var(--bg)}
+#ai p{margin:6px 0 10px}
+.ck{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
+.ck input{width:22px;height:22px;accent-color:var(--m)}
+.it{display:block;width:100%}
+.dp{position:relative;overflow:hidden;display:grid;align-content:start;padding:28px 22px}
+.dp svg{position:absolute;inset:0;width:100%;height:100%}
+.bub{position:relative;justify-self:start;max-width:80%;background:#fff;color:#111;border-radius:22px;padding:12px 18px;font:600 19px/1.3 Barlow,sans-serif;box-shadow:0 3px 0 rgba(0,0,0,.35)}
+.bub.r{justify-self:end}
+.bub.cap{background:#111;color:#fff;border-radius:4px;font-weight:500;font-style:italic}
+.mk{position:absolute;left:0;right:0;height:0;border-top:2px dashed var(--c);pointer-events:none;z-index:2}
+.mk button{pointer-events:auto;position:absolute;left:8px;top:-17px;display:flex;align-items:center;gap:6px;background:var(--c);color:#0d0e12;font:700 16px/1 'Barlow Condensed',sans-serif;border:0;border-radius:99px;padding:8px 14px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.mk button::after{content:"";position:absolute;inset:-8px}
+#line{position:absolute;left:0;right:20px;top:45%;border-top:1px solid color-mix(in srgb,var(--m) 70%,transparent);pointer-events:none;transition:border-color .6s;z-index:3}
+#line::before{content:"";position:absolute;left:0;top:-6px;border:6px solid transparent;border-left:9px solid var(--m)}
+#rib{position:absolute;right:5px;top:10px;bottom:10px;width:10px;z-index:4}
+#ribs{position:absolute;inset:0;border-radius:6px;background:var(--pn2);overflow:hidden}
+.seg{position:absolute;left:0;right:0}
+#th{position:absolute;left:-3px;right:-3px;border:2px solid #fff;border-radius:5px;min-height:8px}
+#chb{position:absolute;top:10px;left:12px;z-index:5;display:flex;align-items:center;gap:6px;max-width:calc(100% - 60px);background:rgba(13,14,18,.86);border:1px solid var(--ln);border-radius:99px;padding:0 16px;min-height:44px;font-weight:600;backdrop-filter:blur(6px)}
+#chb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hint{position:absolute;left:12px;right:32px;bottom:14px;z-index:5;background:var(--pn);border:1px solid var(--ln);border-radius:12px;padding:12px 14px;font-size:15px;color:var(--mu);display:none}
+#hint b{color:var(--ink)}
+footer{display:flex;align-items:center;gap:10px;padding:10px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:var(--pn);border-top:3px solid var(--m);transition:border-color .6s}
+#cur{flex:1;display:flex;flex-direction:column;line-height:1.1}
+#cur small{color:var(--mu);font-size:13px}
+#curn{font:700 26px/1 'Barlow Condensed',sans-serif;color:var(--m);transition:color .6s}
+#pp{width:52px;height:52px;border-radius:50%;border:0;background:var(--m);color:#0d0e12;display:grid;place-items:center;flex:none;transition:background .6s}
+#pp svg{width:22px;height:22px}
+.b{min-height:44px;border-radius:12px;border:1px solid var(--ln);background:var(--pn2);color:var(--ink);font-weight:600;font-size:15px;padding:0 16px;white-space:nowrap}
+.b.pr{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.b.dg{color:#ff8a80}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--m);outline-offset:2px}
+.sh{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;z-index:20}
+.sh.on{display:flex}
+.sh>div{background:var(--pn);width:100%;max-width:560px;margin:0 auto;border-radius:20px 20px 0 0;padding:18px 16px max(18px,env(safe-area-inset-bottom));max-height:88%;overflow:auto}
+.sh h2{font:700 26px/1.05 'Barlow Condensed',sans-serif;margin:0 0 4px}
+.sh p{margin:0 0 14px;color:var(--mu);font-size:15px}
+.mg{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.mg button{min-height:58px;border-radius:12px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 16%,var(--pn2));color:var(--ink);font:700 21px/1 'Barlow Condensed',sans-serif;text-align:left;padding:8px 14px}
+.mg button.on{background:var(--c);color:#0d0e12}
+.mg small{display:block;font:500 13px/1.25 Barlow,sans-serif;margin-top:4px;opacity:.85}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.pad{height:100%;overflow-y:auto;padding:18px max(16px,env(safe-area-inset-right)) 28px max(16px,env(safe-area-inset-left))}
+.wrap{max-width:720px;margin:0 auto}
+.pad h2{font:700 32px/1.05 'Barlow Condensed',sans-serif;margin:0 0 6px;letter-spacing:-.01em}
+.pad>.wrap>p{color:var(--mu);margin:0 0 16px}
+#rc .mg{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+#rc .mg button{min-height:104px;font-size:26px;align-content:start}
+.note{margin-top:18px;padding:12px 14px;border-radius:12px;background:var(--pn);border:1px solid var(--ln);color:var(--mu);font-size:15px}
+.note b{color:var(--ink)}
+.mrow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--ln)}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--c);grid-row:span 2}
+.mrow h3{margin:0;font:700 22px/1 'Barlow Condensed',sans-serif}
+.mrow .d{color:var(--mu);font-size:14px}
+.mrow .row{grid-column:2;margin-top:6px}
+.fi{position:relative;overflow:hidden;display:inline-grid;place-items:center}
+.fi input{position:absolute;inset:0;opacity:0;font-size:16px}
+label.sl{display:grid;gap:4px;margin:10px 0;font-weight:600}
+label.sl span{color:var(--mu);font-weight:500;font-size:14px}
+input[type=range]{width:100%;accent-color:var(--m);height:32px}
+.chl{display:grid;gap:8px;margin:10px 0}
+.ch{display:flex;gap:8px;align-items:center}
+.ch .b{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.ch .b.cu{border-color:var(--m)}
+.ti{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);padding:0 12px;font-size:16px}
+textarea.ti{min-height:80px;padding:10px 12px}
+#spx{margin:18px 0 6px;padding:16px;border-radius:14px;background:var(--pn);border:1px solid var(--ln)}
+#spx h3{margin:0 0 4px;font:700 24px/1.1 'Barlow Condensed',sans-serif;color:#1ed760}
+#spx p{margin:0 0 10px;color:var(--mu);font-size:15px}
+#spx ol{margin:0 0 12px;padding-left:20px;color:var(--mu);font-size:15px}
+#spx ol b,#spx p b{color:var(--ink)}
+#spx code{background:var(--bg);padding:2px 6px;border-radius:6px;overflow-wrap:anywhere;color:var(--ink)}
+.spm{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;align-items:center;margin:8px 0}
+.spm span{font:700 19px 'Barlow Condensed',sans-serif;color:var(--c)}
+select.ti{appearance:auto}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:30;display:none;max-width:90%}
+@media(max-width:420px){.logo b{display:none}.tabs button{padding:0 10px;font-size:14px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div class="logo"><span class="eq"><i></i><i></i><i></i><i></i></span><b>Sonore</b></div>
+  <nav class="tabs" aria-label="Vues">
+    <button data-v="read" class="on">Lecture</button><button data-v="rc">Télécommande</button><button data-v="mus">Musiques</button>
+  </nav>
+</header>
+<main>
+  <section class="view on" id="v-read">
+    <div id="rd"><div id="trk"></div></div>
+    <div id="line"></div>
+    <div id="rib"><div id="ribs"></div><div id="th"></div></div>
+    <button id="chb"><span id="chn">Démo</span> ▾</button>
+    <div id="hint">Fais défiler jusqu'au moment voulu (la <b>flèche à gauche</b> marque ta ligne de lecture), puis touche <b>+ Ambiance</b>.</div>
+  </section>
+  <section class="view" id="v-rc"><div class="pad" id="rc"><div class="wrap">
+    <h2>Télécommande</h2>
+    <p>Pour lire dans l'app Webtoon : garde cette page ouverte et change d'ambiance d'un tap.</p>
+    <div class="mg" id="rcg"></div>
+    <div class="note"><b>Astuce Android :</b> ouvre ce lien dans Chrome plutôt que dans l'app Claude, puis bascule vers Webtoon. Si la musique s'arrête quand tu changes d'app, c'est que le navigateur coupe le son en arrière-plan : dans ce cas, utilise plutôt l'onglet Lecture avec tes captures.</div>
+  </div></div></section>
+  <section class="view" id="v-mus"><div class="pad"><div class="wrap">
+    <h2>Musiques</h2>
+    <p>Mets plusieurs morceaux par ambiance (MP3…) : ils passent en aléatoire et s'enchaînent. Sans morceau, l'app joue une musique générée.</p>
+    <label class="sl">Volume <input type="range" id="vol" min="0" max="1" step=".05"></label>
+    <label class="sl">Durée du fondu <span id="fdv"></span><input type="range" id="fd" min=".5" max="6" step=".5"></label>
+    <div id="spx"></div>
+    <div id="ml"></div>
+  </div></div></section>
+</main>
+<footer>
+  <div id="cur"><small>Ambiance</small><span id="curn">Silence</span></div>
+  <button class="b" id="add">+ Ambiance</button>
+  <button id="pp" aria-label="Lancer la musique"></button>
+</footer>
+</div>
+
+<div class="sh" id="shm"><div>
+  <h2 id="smt">Quelle ambiance ici ?</h2>
+  <p id="smp">La musique change quand ta ligne de lecture passe ce point.</p>
+  <div class="mg" id="smg"></div>
+  <div class="row"><button class="b dg" id="smd">Supprimer ce repère</button><button class="b" data-x>Annuler</button></div>
+</div></div>
+
+<div class="sh" id="shc"><div>
+  <h2>Chapitres</h2>
+  <p>Des images (captures défilantes de l'app Webtoon), un EPUB sans DRM ou un PDF du roman. Tout reste sur ton téléphone, dans ce navigateur.</p>
+  <span class="b pr fi">Importer images, EPUB ou PDF…<input type="file" id="imp" accept="image/*,.epub,application/epub+zip,.pdf,application/pdf" multiple></span>
+  <div class="chl" id="chl"></div>
+  <div id="cured"></div>
+  <div class="row"><button class="b" data-x>Fermer</button></div>
+</div></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const MOODS=[
+ {k:'calme',n:'Calme',c:'#5fd3a0',d:'Nappes douces et arpèges, do majeur',r:.5},
+ {k:'triste',n:'Triste',c:'#6a9cff',d:'Piano lent en la mineur, grand écho',r:.9},
+ {k:'tension',n:'Tension',c:'#b57bff',d:'Drone grave, battement de cœur',r:.6},
+ {k:'combat',n:'Combat',c:'#ff5a4e',d:'140 BPM, basse pulsée et batterie',r:.15},
+ {k:'epique',n:'Épique',c:'#ffc23d',d:'Grands accords et toms, ré mineur',r:.5},
+ {k:'mystere',n:'Mystère',c:'#3fd0d9',d:'Cloches étranges, drone froid',r:.9},
+ {k:'silence',n:'Silence',c:'#8a8f98',d:'Coupe la musique en fondu',r:0}];
+const M=Object.fromEntries(MOODS.map(m=>[m.k,m]));
+const $=s=>document.querySelector(s);
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const set=ls.get('ws-set',{vol:.8,fade:2.5,ch:'demo'});
+let view='read';
+const toast=t=>{const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display='none',2200)};
+
+/* ---------- moteur audio ---------- */
+let ctx=null,master,rev,nb,buses={},playing=false,cur='silence';
+const custom={};
+const mf=m=>440*2**((m-69)/12);
+const pick=a=>a[Math.random()*a.length|0];
+function initAudio(){
+  if(ctx)return;
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  master=ctx.createGain();master.gain.value=set.vol;
+  const comp=ctx.createDynamicsCompressor();master.connect(comp);comp.connect(ctx.destination);
+  rev=ctx.createConvolver();
+  const len=ctx.sampleRate*3,ib=ctx.createBuffer(2,len,ctx.sampleRate);
+  for(let c=0;c<2;c++){const d=ib.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len)**3}
+  rev.buffer=ib;const rg=ctx.createGain();rg.gain.value=.5;rev.connect(rg);rg.connect(master);
+  nb=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);const nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+  MOODS.forEach(m=>{const g=ctx.createGain();g.gain.value=0;const s=ctx.createGain();s.gain.value=m.r;g.connect(master);g.connect(s);s.connect(rev);buses[m.k]={g,next:0,step:0,live:false,off:0}});
+  Object.keys(custom).forEach(attach);
+  setInterval(tick,30);
+}
+function env(g,t,a,v,dur){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+dur)}
+function osc(type,f,t,stop,dest){const o=ctx.createOscillator();o.type=type;o.frequency.value=f;o.connect(dest);o.start(t);o.stop(stop);return o}
+function pad(bus,notes,t,dur,type,v,cut){
+  const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=cut;const g=ctx.createGain();
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+Math.min(1.2,dur*.3));g.gain.setValueAtTime(v,t+dur*.7);g.gain.linearRampToValueAtTime(0,t+dur);
+  f.connect(g);g.connect(bus);notes.forEach(n=>[-7,7].forEach(dt=>{osc(type,mf(n),t,t+dur+.05,f).detune.value=dt}));
+}
+function pluck(bus,n,t,v,type,dec,cut){
+  const g=ctx.createGain();env(g,t,.008,v,dec);g.connect(bus);let d=g;
+  if(cut){const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(cut,t);f.frequency.exponentialRampToValueAtTime(Math.max(80,cut/6),t+dec);f.connect(g);d=f}
+  osc(type,mf(n),t,t+dec+.05,d);
+}
+function bell(bus,n,t,v,dec){pluck(bus,n,t,v,'sine',dec);const g=ctx.createGain();env(g,t,.005,v*.35,dec*.5);g.connect(bus);osc('sine',mf(n)*2.76,t,t+dec,g)}
+function kick(bus,t,v,f0){const o=ctx.createOscillator();o.frequency.setValueAtTime(f0||150,t);o.frequency.exponentialRampToValueAtTime(40,t+.15);const g=ctx.createGain();env(g,t,.002,v,.35);o.connect(g);g.connect(bus);o.start(t);o.stop(t+.4)}
+function noise(bus,t,v,dec,ft,ff){const s=ctx.createBufferSource();s.buffer=nb;const f=ctx.createBiquadFilter();f.type=ft;f.frequency.value=ff;const g=ctx.createGain();env(g,t,.001,v,dec);s.connect(f);f.connect(g);g.connect(bus);s.start(t);s.stop(t+dec+.05)}
+const PAT={
+ calme:{bpm:72,f(s,t,b,sp){const ch=[[48,55,64,71],[45,52,60,67],[41,48,57,64],[43,50,59,62]][(s>>4)%4],i=s%16;
+   if(i===0)pad(b,ch,t,sp*16,'triangle',.05,900);if([0,3,6,8,11,14].includes(i))pluck(b,pick(ch.slice(1))+12,t,.07,'triangle',1.4)}},
+ triste:{bpm:60,f(s,t,b,sp){const ch=[[45,52,57,60],[41,48,57,60],[48,55,60,64],[43,50,55,59]][(s>>4)%4],i=s%16;
+   if(i===0){pad(b,ch,t,sp*16,'sine',.05,700);pluck(b,ch[0]-12,t,.12,'sine',3)}
+   if(i===0||i===6||i===10||(i===14&&Math.random()<.5))pluck(b,pick([69,72,74,76,79,81]),t,.08,'triangle',2.6,2500)}},
+ tension:{bpm:96,f(s,t,b,sp){const i=s%32,j=s%16;
+   if(i===0)pad(b,[38,45,51],t,sp*32,'sawtooth',.035,350);if(j===0||j===3)kick(b,t,j?.35:.5,90);
+   if(i%4===2)noise(b,t,.03,.05,'highpass',7000);if(i===24&&Math.random()<.7)bell(b,pick([74,75,80]),t,.035,2.5)}},
+ combat:{bpm:140,f(s,t,b,sp){const r=[38,34,36,38][(s>>4)%4],i=s%16;
+   if(i%2===0)pluck(b,r+(i===6||i===14?12:0),t,.12,'sawtooth',.2,1600);if(i%4===0)kick(b,t,.7);
+   if(i===4||i===12)noise(b,t,.18,.16,'bandpass',1800);if(i%2===1)noise(b,t,.04,.04,'highpass',8000);
+   if(i===0)pad(b,[r+12,r+19,r+24],t,sp*6,'sawtooth',.03,2200);
+   if((s>>4)%2===1&&[0,3,6,10,12].includes(i))pluck(b,r+pick([24,27,29,31,34]),t,.04,'square',.25,3000)}},
+ epique:{bpm:84,f(s,t,b,sp){const r=[38,34,41,36][(s>>4)%4],i=s%16;
+   if(i===0){pad(b,[r+12,r+19,r+24,r+24+(r===38?3:4)],t,sp*16,'sawtooth',.03,1400);pad(b,[r-12,r],t,sp*16,'triangle',.07,500)}
+   if([0,6,8,10].includes(i))kick(b,t,.5,i?110:160);if(i===12||i===14)noise(b,t,.1,.3,'lowpass',400);
+   if(i===0||i===8)pluck(b,r+24+(i?7:0),t,.05,'sawtooth',1.6,2000)}},
+ mystere:{bpm:66,f(s,t,b,sp){const i=s%32;
+   if(i===0)pad(b,[48,54],t,sp*32,'triangle',.04,800);if([0,5,10,13,20,26].includes(i)&&Math.random()<.85)bell(b,pick([72,74,76,78,80,82,84]),t,.05,3)}}
+};
+function tick(){
+  const t=ctx.currentTime,la=document.hidden?1.6:.2;
+  MOODS.forEach(m=>{const b=buses[m.k];if(!b.live)return;
+    if(b.off&&t>b.off){b.live=false;b.off=0;if(custom[m.k]?.el)custom[m.k].el.pause();return}
+    if(custom[m.k]||!PAT[m.k])return;
+    const P=PAT[m.k],sp=60/P.bpm/4;if(b.next<t)b.next=t+.05;
+    while(b.next<t+la){P.f(b.step,b.next,b.g,sp);b.step++;b.next+=sp}});
+}
+function applyGains(){
+  if(!ctx)return;const t=ctx.currentTime;
+  MOODS.forEach(m=>{const b=buses[m.k],on=playing&&!spOn()&&m.k===cur&&m.k!=='silence',g=b.g.gain;
+    g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(on?1:0,t+set.fade);
+    if(on){if(!b.live){b.live=true;b.next=t+.05;b.step=0}b.off=0;if(custom[m.k]?.el)custom[m.k].el.play().catch(()=>{})}
+    else if(b.live&&!b.off)b.off=t+set.fade+.3});
+}
+function nextTrack(c){const n=c.tracks.length;let i=Math.random()*n|0;if(n>1&&i===c.idx)i=(i+1)%n;c.idx=i;c.el.src=c.tracks[i].url}
+function attach(k){const c=custom[k];if(!ctx||!c||c.el||!c.tracks.length)return;c.el=new Audio();c.idx=-1;nextTrack(c);
+  c.el.onended=()=>{nextTrack(c);c.el.play().catch(()=>{})};c.src=ctx.createMediaElementSource(c.el);c.src.connect(buses[k].g);
+  if(buses[k].live&&buses[k].g.gain.value>0)c.el.play().catch(()=>{})}
+function detach(k){const c=custom[k];if(!c)return;if(c.el){c.el.pause();c.src.disconnect()}c.tracks.forEach(t=>URL.revokeObjectURL(t.url));delete custom[k]}
+function setTracks(k,list){detach(k);if(list.length){custom[k]={tracks:list.map(t=>({name:t.name,blob:t.blob,url:URL.createObjectURL(t.blob)}))};attach(k)}}
+const saveTracks=k=>tx('au','readwrite',s=>custom[k]?s.put({k,tracks:custom[k].tracks.map(t=>({name:t.name,blob:t.blob}))}):s.delete(k)).catch(()=>{});
+function start(){playing=true;sp.last=null;if(!spOn()){initAudio();ctx.resume()}applyGains();spSched(0);ui()}
+function setMood(k){if(k===cur)return;cur=k;applyGains();spSched(1500);ui()}
+
+/* ---------- stockage ---------- */
+let db=null;
+const openDb=()=>new Promise(res=>{try{const r=indexedDB.open('webtoon-sonore',1);r.onupgradeneeded=()=>{r.result.createObjectStore('ch',{keyPath:'id'});r.result.createObjectStore('au',{keyPath:'k'})};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+const tx=(st,mode,fn)=>new Promise((res,rej)=>{if(!db)return res(null);const t=db.transaction(st,mode),r=fn(t.objectStore(st));t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)});
+
+/* ---------- chapitre démo ---------- */
+const DEMO=[
+ {h:560,m:'calme',g:['#bfe6ff','#ffe9c7'],s:'#7fb59a',b:[['cap','Le matin. La ville dort encore.']]},
+ {h:480,m:'calme',g:['#ffe2b8','#ffc98a'],s:'#c98a5a',b:[['','On part quand ?'],['r','Après le petit-déjeuner.']]},
+ {h:600,m:'triste',g:['#5a6f8f','#2c3650'],s:'#1d2438',b:[['cap','Mais la lettre disait autre chose.'],['','…il ne reviendra pas.']]},
+ {h:520,m:'triste',g:['#3b4660','#1c2233'],s:'#12172a',b:[['r','Je ne lui ai même pas dit au revoir.']]},
+ {h:560,m:'tension',g:['#2a1f3d','#0f0b18'],s:'#050308',b:[['cap','Cette nuit-là, quelque chose bougeait dans la tour.'],['r','Tu as entendu ?']]},
+ {h:620,m:'combat',g:['#ff6b4a','#5a0e14'],s:'#2a0508',b:[['','MAINTENANT !'],['r','Recule !!']]},
+ {h:520,m:'combat',g:['#ff9d4a','#7a1010'],s:'#3a0606',b:[['cap','Le choc fait trembler tout l\'étage.']]},
+ {h:600,m:'epique',g:['#ffe08a','#d9772b'],s:'#5a2a10',b:[['cap','Et pourtant…'],['','Je me relève. Encore.']]},
+ {h:620,m:'mystere',g:['#0f3b47','#061218'],s:'#02080b',b:[['cap','Au sommet, une porte qui n\'existait pas s\'ouvre lentement.']]}];
+function demoSvg(p,i){const id='g'+i,h=p.h;
+  return `<svg viewBox="0 0 400 ${h}" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.g[0]}"/><stop offset="1" stop-color="${p.g[1]}"/></linearGradient></defs>
+  <rect width="400" height="${h}" fill="url(#${id})"/>
+  <path d="M0 ${h-150} Q100 ${h-210} 200 ${h-160} T400 ${h-170} V${h} H0Z" fill="${p.s}" opacity=".45"/>
+  <rect x="${i%2?60:280}" y="${h-330}" width="46" height="260" fill="${p.s}" opacity=".8"/><rect x="${i%2?66:286}" y="${h-300}" width="10" height="14" fill="${p.g[0]}" opacity=".7"/>
+  <path d="M0 ${h-90} Q140 ${h-130} 260 ${h-95} T400 ${h-100} V${h} H0Z" fill="${p.s}"/></svg>`}
+
+/* ---------- lecteur ---------- */
+const HINT=$('#hint').innerHTML;
+let chs=[],ch=null,urls=[],marks=[];
+const rd=$('#rd'),trk=$('#trk');
+const items=()=>[...trk.querySelectorAll('.it')];
+const posOf=(m,els)=>{const e=els[m.i];return e?e.offsetTop+m.f*e.offsetHeight:0};
+const readY=()=>rd.scrollTop+rd.clientHeight*.45;
+async function openCh(id){
+  ch=chs.find(c=>c.id===id)||chs[0];set.ch=ch.id;ls.set('ws-set',set);
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  $('#chn').textContent=ch.name;trk.className=ch.kind==='text'?'tx':'';$('#hint').innerHTML=HINT;
+  if(ch.demo){trk.innerHTML=DEMO.map((p,i)=>`<div class="it dp" style="height:${p.h}px">${demoSvg(p,i)}${p.b.map(b=>`<div class="bub ${b[0]}" style="margin-top:14px">${b[1]}</div>`).join('')}</div>`).join('')}
+  else if(ch.images){trk.innerHTML='';ch.images.forEach(bl=>{const u=URL.createObjectURL(bl);urls.push(u);const im=new Image();im.className='it';im.alt='';im.src=u;trk.appendChild(im)});
+    await Promise.all(items().map(im=>im.decode?im.decode().catch(()=>{}):0))}
+  if(ch.kind==='text'){trk.className='tx';trk.innerHTML='';ch.paras.forEach((t,i)=>{const e=document.createElement(i===0&&ch.head?'h3':'p');e.className='it';e.textContent=t;trk.appendChild(e)})}
+  const ni=chs.indexOf(ch)+1;if(ni<chs.length){const nx=document.createElement('div');nx.className='nx';const b=document.createElement('button');b.className='b pr';b.textContent='Chapitre suivant →';b.onclick=()=>openCh(chs[ni].id);nx.appendChild(b);trk.appendChild(nx)}
+  marks=ch.marks;layout();rd.scrollTop=ls.get('ws-pos',{})[ch.id]||0;onScroll();
+  $('#hint').style.display=marks.length?'none':'block';
+  if(ch.kind==='text'&&!marks.length&&set.auto&&sample)analyse(false);
+}
+function sorted(){const els=items();return marks.map(m=>({m,y:posOf(m,els)})).sort((a,b)=>a.y-b.y)}
+function layout(){
+  trk.querySelectorAll('.mk').forEach(e=>e.remove());
+  const s=sorted(),H=trk.scrollHeight||1;
+  s.forEach(({m,y})=>{const d=document.createElement('div');d.className='mk';d.style.top=y+'px';d.style.setProperty('--c',M[m.m].c);
+    const b=document.createElement('button');b.textContent=M[m.m].n;b.onclick=()=>sheetMood(m);d.appendChild(b);trk.appendChild(d)});
+  $('#ribs').innerHTML=s.map((o,i)=>{const e=i+1<s.length?s[i+1].y:H;return `<div class="seg" style="top:${o.y/H*100}%;height:${(e-o.y)/H*100}%;background:${M[o.m.m].c}"></div>`}).join('');
+}
+let raf=0;
+function onScroll(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
+  const H=trk.scrollHeight||1,th=$('#th');th.style.top=rd.scrollTop/H*100+'%';th.style.height=Math.min(100,rd.clientHeight/H*100)+'%';
+  if(view!=="read"||!ch)return;const y=readY();let k='silence';for(const o of sorted()){if(o.y<=y)k=o.m.m;else break}setMood(k);
+  const p=ls.get('ws-pos',{});p[ch.id]=Math.round(rd.scrollTop);ls.set('ws-pos',p)})}
+rd.addEventListener('scroll',onScroll,{passive:true});
+new ResizeObserver(()=>{layout();onScroll()}).observe(trk);
+$('#rib').addEventListener('click',e=>{const r=$('#rib').getBoundingClientRect();rd.scrollTop=(e.clientY-r.top)/r.height*trk.scrollHeight-rd.clientHeight*.45});
+async function saveCh(){if(ch.demo)ls.set('ws-demo',ch.marks);else try{await tx('ch','readwrite',s=>s.put(ch))}catch(e){toast('Sauvegarde impossible')}}
+
+/* ---------- feuille ambiance ---------- */
+let editing=null;
+function moodBtns(sel,list){return list.map(m=>`<button data-k="${m.k}" style="--c:${m.c}" class="${m.k===sel?'on':''}">${m.n}<small>${m.d}</small></button>`).join('')}
+function sheetMood(m){editing=m||null;
+  $('#smt').textContent=m?'Modifier ce repère':'Quelle ambiance ici ?';
+  $('#smp').textContent=m?'Choisis une autre ambiance, ou supprime le repère.':'La musique change quand ta ligne de lecture passe ce point.';
+  $('#smd').style.display=m?'':'none';$('#smg').innerHTML=moodBtns(m&&m.m,MOODS);$('#shm').classList.add('on')}
+$('#smg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
+  if(editing)editing.m=k;else{const y=readY(),els=items();let i=els.findIndex(el=>y<el.offsetTop+el.offsetHeight);if(i<0)i=els.length-1;
+    const el=els[i];marks.push({i,f:Math.max(0,Math.min(1,(y-el.offsetTop)/el.offsetHeight)),m:k})}
+  close();saveCh();layout();$('#hint').style.display='none';if(!playing)start();onScroll()});
+$('#smd').onclick=()=>{const i=marks.indexOf(editing);if(i>=0)marks.splice(i,1);close();saveCh();layout();onScroll()};
+const close=()=>document.querySelectorAll('.sh').forEach(s=>s.classList.remove('on'));
+document.querySelectorAll('.sh').forEach(s=>s.addEventListener('click',e=>{if(e.target===s||e.target.hasAttribute('data-x'))close()}));
+$('#add').onclick=()=>sheetMood(null);
+
+/* ---------- feuille chapitres ---------- */
+function sheetCh(){
+  $('#chl').innerHTML='';
+  chs.forEach(c=>{const r=document.createElement('div');r.className='ch';const b=document.createElement('button');b.className='b'+(c===ch?' cu':'');
+    b.textContent=`${c.name} · ${c.marks.length} repère${c.marks.length>1?'s':''}`;b.onclick=()=>{close();openCh(c.id)};r.appendChild(b);$('#chl').appendChild(r)});
+  const ed=$('#cured');ed.innerHTML='';
+  const h=document.createElement('label');h.className='sl';h.textContent='Nom du chapitre ouvert';const inp=document.createElement('input');inp.className='ti';inp.id='chname';inp.value=ch.name;
+  inp.onchange=()=>{ch.name=inp.value.trim()||ch.name;$('#chn').textContent=ch.name;if(ch.demo)ls.set('ws-demoname',ch.name);saveCh();sheetCh()};h.appendChild(inp);ed.appendChild(h);
+  const row=document.createElement('div');row.className='row';
+  const cp=document.createElement('button');cp.className='b';cp.textContent='Copier les repères';cp.onclick=()=>navigator.clipboard.writeText(JSON.stringify(ch.marks)).then(()=>toast('Repères copiés'),()=>toast('Copie refusée'));
+  row.appendChild(cp);
+  if(ch.book){const cb=document.createElement('button');cb.className='b';cb.textContent='Copier les repères du livre entier';
+    cb.onclick=()=>{const o={};chs.filter(c=>c.book===ch.book&&c.marks.length).forEach(c=>o[c.name]=c.marks);navigator.clipboard.writeText(JSON.stringify(o)).then(()=>toast(Object.keys(o).length+' chapitres copiés'),()=>toast('Copie refusée'))};row.appendChild(cb)}
+  if(!ch.demo){const del=document.createElement('button');del.className='b dg';del.textContent='Supprimer ce chapitre';
+    del.onclick=async()=>{if(del.dataset.ok!=='1'){del.dataset.ok='1';del.textContent='Toucher encore pour confirmer';return}
+      await tx('ch','readwrite',s=>s.delete(ch.id));chs=chs.filter(c=>c!==ch);close();openCh('demo')};row.appendChild(del)}
+  ed.appendChild(row);
+  if(ch.kind==='text'){const box=document.createElement('div');box.id='ai';
+    const t=document.createElement('b');t.textContent='Ambiances automatiques';const p=document.createElement('p');p.className='d';
+    p.textContent=sample?'Claude lit le chapitre et place les repères pour toi. Tu peux ensuite les corriger.':'Analyse par Claude indisponible dans cette vue (ouvre la page depuis claude.ai).';
+    box.append(t,p);
+    if(sample){const go=document.createElement('button');go.className='b pr';go.id='aigo';go.textContent=ch.marks.length?'Refaire l’analyse':'Analyser ce chapitre';go.onclick=()=>{close();analyse(true)};
+      const ck=document.createElement('label');ck.className='ck';const ci=document.createElement('input');ci.type='checkbox';ci.id='aiauto';ci.checked=!!set.auto;
+      ci.onchange=()=>{set.auto=ci.checked;ls.set('ws-set',set)};ck.append(ci,document.createTextNode('Analyser tout seul chaque nouveau chapitre'));box.append(go,ck)}
+    ed.appendChild(box)}
+  const pl=document.createElement('label');pl.className='sl';pl.textContent='Coller des repères (partagés par un ami, par ex.)';
+  const ta=document.createElement('textarea');ta.className='ti';ta.id='paste';const ap=document.createElement('button');ap.className='b';ap.textContent='Appliquer';
+  ap.onclick=async()=>{try{const a=JSON.parse(ta.value);const ok=m=>M[m.m]&&Number.isInteger(m.i)&&typeof m.f==='number';
+    if(a&&!Array.isArray(a)&&typeof a==='object'){let n=0;const keep=ch;for(const c of chs){if(c.book===ch.book&&Array.isArray(a[c.name])){c.marks=a[c.name].filter(ok);ch=c;await saveCh();n++}}ch=keep;marks=ch.marks;layout();onScroll();close();toast(n+' chapitres mis à jour');return}
+    if(!Array.isArray(a))throw 0;ch.marks=a.filter(m=>M[m.m]&&Number.isInteger(m.i)&&typeof m.f==='number');marks=ch.marks;saveCh();layout();onScroll();close();toast(marks.length+' repères appliqués')}catch(e){toast('Format non reconnu')}};
+  pl.appendChild(ta);ed.appendChild(pl);ed.appendChild(ap);
+  $('#shc').classList.add('on');
+}
+$('#chb').onclick=sheetCh;
+$('#imp').addEventListener('change',async e=>{const fs=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));e.target.value='';if(!fs.length)return;
+  const ep=fs.find(f=>/\.epub$/i.test(f.name)||f.type==='application/epub+zip');if(ep){close();return importEpub(ep)}
+  const pf=fs.find(f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf');if(pf){close();return importPdf(pf)}
+  const c={id:'c'+Date.now(),name:'Chapitre '+chs.length,created:Date.now(),images:fs,marks:[]};
+  if(!db)toast('Stockage indisponible : le chapitre ne sera pas gardé');
+  try{await tx('ch','readwrite',s=>s.put(c))}catch(err){toast('Trop lourd pour être gardé, mais tu peux le lire')}
+  chs.push(c);close();openCh(c.id);toast(fs.length+' images importées')});
+
+/* ---------- EPUB ---------- */
+function loadZip(){return window.JSZip?Promise.resolve(window.JSZip):new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';sc.onload=()=>res(window.JSZip);sc.onerror=()=>rej(new Error('lib'));document.head.appendChild(sc)})}
+async function importEpub(f){
+  toast('Lecture de l’EPUB…');
+  try{const Z=await loadZip(),zip=await Z.loadAsync(f),P=new DOMParser();
+    const rd2=async p=>{const e=zip.file(p);return e?e.async('string'):null};
+    const cont=await rd2('META-INF/container.xml');if(!cont)throw new Error('Ce fichier n’est pas un EPUB valide.');
+    const opfPath=P.parseFromString(cont,'application/xml').querySelector('rootfile').getAttribute('full-path');
+    const base=opfPath.includes('/')?opfPath.slice(0,opfPath.lastIndexOf('/')+1):'';
+    const opf=P.parseFromString(await rd2(opfPath),'application/xml');
+    const book=(opf.querySelector('title')?.textContent||f.name.replace(/\.epub$/i,'')).trim();
+    const man={};opf.querySelectorAll('manifest > item').forEach(it=>man[it.getAttribute('id')]=it.getAttribute('href'));
+    const enc=!!zip.file('META-INF/encryption.xml');
+    const out=[];let n=0;const t0=Date.now();
+    for(const ir of opf.querySelectorAll('spine > itemref')){const href=man[ir.getAttribute('idref')];if(!href)continue;
+      const src=await rd2(decodeURIComponent(base+href.split('#')[0]));if(!src)continue;
+      const doc=P.parseFromString(src,'text/html');const els=[...doc.body?.querySelectorAll('h1,h2,h3,p')||[]];
+      const paras=els.map(e=>e.textContent.replace(/\s+/g,' ').trim()).filter(Boolean);
+      if(paras.join('').length<400)continue;n++;
+      const hd=els[0]&&/^H/.test(els[0].tagName)?els[0].textContent.trim():'';
+      out.push({id:'t'+t0+'-'+n,name:(hd||book+' · '+n).slice(0,70),book,kind:'text',head:!!hd,created:t0+n,paras,marks:[]})}
+    if(!out.length)throw new Error(enc?'Cet EPUB est protégé par DRM : impossible de lire le texte.':'Aucun texte trouvé dans cet EPUB.');
+    await addBook(out);
+  }catch(e){toast(e.message==='lib'?'Connexion nécessaire pour lire un EPUB':(e.message||'EPUB illisible'))}
+}
+async function addBook(out){for(const c of out){try{await tx('ch','readwrite',s=>s.put(c))}catch(e){}}
+  chs.push(...out);openCh(out[0].id);toast(out.length+' chapitres importés')}
+function loadPdfJs(){return window.pdfjsLib?Promise.resolve(window.pdfjsLib):new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  sc.onload=()=>{const L=window.pdfjsLib;fetch('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js').then(r=>r.text()).then(t=>{L.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([t],{type:'text/javascript'}));res(L)}).catch(()=>{L.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';res(L)})};
+  sc.onerror=()=>rej(new Error('lib'));document.head.appendChild(sc)})}
+const HEAD=/^(prologue|epilogue|épilogue|interlude|side story|(episode|épisode|chapter|chapitre|ch\.)\s*\d+)\b[^"”»]*$/i;
+async function importPdf(f){
+  const hn=$('#hint');hn.style.display='block';hn.textContent='Ouverture du PDF…';
+  try{const L=await loadPdfJs(),pdf=await L.getDocument({data:await f.arrayBuffer()}).promise;
+    const book=f.name.replace(/\.pdf$/i,'').replace(/[_]+/g,' ').trim(),paras=[];let cur='';
+    for(let pg=1;pg<=pdf.numPages;pg++){
+      if(pg%10===0)hn.textContent=`Lecture du PDF : page ${pg} / ${pdf.numPages}…`;
+      const page=await pdf.getPage(pg),tc=await page.getTextContent(),lines=[];
+      tc.items.forEach(it=>{if(!it.str)return;const y=Math.round(it.transform[5]),x=it.transform[4];let l=lines.find(l=>Math.abs(l.y-y)<3);
+        if(!l){l={y,x,r:0,t:''};lines.push(l)}l.t+=it.str;l.r=Math.max(l.r,x+it.width);l.x=Math.min(l.x,x)});
+      lines.sort((a,b)=>b.y-a.y);const real=lines.filter(l=>l.t.trim()&&!/^\s*\d{1,4}\s*$/.test(l.t));if(!real.length)continue;
+      const right=Math.max(...real.map(l=>l.r));
+      real.forEach((l,i)=>{const t=l.t.replace(/\s+/g,' ').trim();if(HEAD.test(t)&&t.length<90){if(cur)paras.push(cur);paras.push('§'+t);cur='';return}
+        cur+=(cur&&!cur.endsWith('-')?' ':'')+t;const next=real[i+1];
+        if(l.r<right-25||(next&&l.y-next.y>(l.gap||0)*1.6&&i>0)||!next&&/[.!?"”…»\]]$/.test(t)){paras.push(cur);cur=''}
+        if(next)next.gap=l.y-next.y})}
+    if(cur)paras.push(cur);
+    if(paras.filter(p=>p[0]!=='§').join('').length<500)throw new Error('Pas de texte lisible dans ce PDF (c’est peut-être des images scannées).');
+    const secs=[];let s=null;
+    paras.forEach(p=>{if(p[0]==='§'){s={title:p.slice(1),paras:[p.slice(1)],head:true};secs.push(s)}else{if(!s){s={title:'Début',paras:[],head:false};secs.push(s)}s.paras.push(p)}});
+    const out=[],t0=Date.now(),MAX=220;
+    secs.forEach(x=>{if(x.paras.join('').length<300)return;const parts=Math.ceil(x.paras.length/MAX);
+      for(let k=0;k<parts;k++){const sl=x.paras.slice(k*MAX,(k+1)*MAX);const nm=(x.title+(parts>1?` · partie ${k+1}/${parts}`:'')).slice(0,80);
+        out.push({id:'p'+t0+'-'+out.length,name:nm,book,kind:'text',head:k===0&&x.head,created:t0+out.length,paras:k===0?sl:[nm,...sl],marks:[]});if(k>0)out[out.length-1].head=true}});
+    hn.style.display='none';await addBook(out);
+  }catch(e){hn.textContent=e.message==='lib'?'Connexion nécessaire pour lire un PDF.':(e.message||'PDF illisible.')}
+}
+
+/* ---------- analyse par Claude ---------- */
+let sample=null,busy=false;
+async function analyse(manual){
+  if(!sample||busy||ch.kind!=='text')return;busy=true;const c=ch;
+  const prev=$('#curn').textContent;$('#hint').style.display='block';$('#hint').textContent='Claude lit le chapitre et place les ambiances…';
+  const txt=c.paras.map((t,i)=>i+': '+t.slice(0,600)).join('\n');
+  const prompt=`Tu es le compositeur de la bande-son d'un roman. Voici un chapitre, un paragraphe par ligne, chaque ligne précédée de son numéro.
+Découpe-le en passages d'ambiance musicale. Ambiances possibles : calme, triste, tension, combat, epique, mystere, silence.
+Règles : le premier passage commence au paragraphe 0 ; mets un changement seulement quand l'émotion change vraiment (en général 3 à 10 par chapitre) ; "combat" pour l'action physique, "epique" pour les moments de triomphe ou de détermination, "tension" pour la menace ou l'attente, "mystere" pour l'étrange ou l'inconnu.
+Réponds UNIQUEMENT avec un tableau JSON, par exemple [{"p":0,"m":"calme"},{"p":14,"m":"tension"}].
+
+${txt}`;
+  try{let v=await sample.json(prompt,{modelTier:'default'});if(v&&!Array.isArray(v))v=v.marks||v.passages||[];
+    const nm=(v||[]).filter(o=>M[o.m]&&Number.isInteger(o.p)&&o.p>=0&&o.p<c.paras.length).map(o=>({i:o.p,f:0,m:o.m}));
+    if(!nm.length)throw {message:'Réponse vide'};
+    c.marks=nm;if(ch===c){marks=c.marks;layout();onScroll()}const keep=ch;ch=c;await saveCh();ch=keep;
+    if(!playing)start();toast(nm.length+' ambiances placées par Claude');$('#hint').style.display='none';
+  }catch(e){$('#hint').textContent=e.code==='rate_limited'?'Trop de demandes, réessaie dans un moment.':e.code==='not_granted'?'Analyse non autorisée.':'L’analyse a échoué. Tu peux placer les ambiances à la main.';
+    if(e.code==='not_granted')sample=null}
+  busy=false;
+}
+window.claude?.use?.('sample').then(s=>{sample=s;if(s&&ch&&ch.kind==='text'&&!ch.marks.length&&set.auto)analyse(false)}).catch(()=>{});
+
+/* ---------- télécommande & musiques ---------- */
+$('#rcg').innerHTML=moodBtns(null,MOODS);
+$('#rcg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(!playing)start();setMood(b.dataset.k)});
+function musList(){$('#ml').innerHTML=MOODS.filter(m=>m.k!=='silence').map(m=>`<div class="mrow" style="--c:${m.c}"><span class="dot"></span><h3>${m.n}</h3><div class="d" id="d-${m.k}"></div>
+  <div class="row"><button class="b" data-play="${m.k}">Écouter</button>${custom[m.k]?`<button class="b" data-sk="${m.k}">Suivante</button>`:''}<span class="b fi">Ajouter des morceaux…<input type="file" accept="audio/*" multiple data-up="${m.k}"></span>${custom[m.k]?`<button class="b dg" data-rm="${m.k}">Tout retirer</button>`:''}</div></div>`).join('');
+  MOODS.forEach(m=>{const d=$('#d-'+m.k),c=custom[m.k];if(d)d.textContent=c?`Ta playlist : ${c.tracks.length} morceau${c.tracks.length>1?'x':''} en aléatoire (${c.tracks.slice(0,3).map(t=>t.name.replace(/\.[^.]+$/,'')).join(', ')}${c.tracks.length>3?'…':''})`:m.d+' (musique générée)'})}
+$('#ml').addEventListener('click',async e=>{const p=e.target.closest('[data-play]'),r=e.target.closest('[data-rm]');
+  if(p){if(!playing)start();setMood(p.dataset.play)}
+  const sk=e.target.closest('[data-sk]');if(sk){const c=custom[sk.dataset.sk];if(!playing)start();setMood(sk.dataset.sk);if(c?.el){nextTrack(c);c.el.play().catch(()=>{})}}
+  if(r){const k=r.dataset.rm;detach(k);await saveTracks(k);musList()}});
+$('#ml').addEventListener('change',async e=>{const k=e.target.dataset.up,fs=[...e.target.files];e.target.value='';if(!k||!fs.length)return;
+  const old=custom[k]?custom[k].tracks.map(t=>({name:t.name,blob:t.blob})):[];setTracks(k,old.concat(fs.map(f=>({name:f.name,blob:f}))));
+  await saveTracks(k);musList();toast(fs.length+' morceau'+(fs.length>1?'x':'')+' ajouté'+(fs.length>1?'s':'')+' à « '+M[k].n+' »')});
+$('#vol').value=set.vol;$('#fd').value=set.fade;$('#fdv').textContent=set.fade+' s';
+$('#vol').oninput=e=>{set.vol=+e.target.value;if(master)master.gain.setTargetAtTime(set.vol,ctx.currentTime,.05);ls.set('ws-set',set)};
+$('#fd').oninput=e=>{set.fade=+e.target.value;$('#fdv').textContent=set.fade+' s';ls.set('ws-set',set)};
+
+/* ---------- Spotify ---------- */
+const sp=Object.assign({cid:'',tok:'',exp:0,rt:'',on:false,map:{},pls:[]},ls.get('ws-sp',{}));sp.t=0;sp.last=null;
+const spSave=()=>ls.set('ws-sp',{cid:sp.cid,tok:sp.tok,exp:sp.exp,rt:sp.rt,on:sp.on,map:sp.map});
+const onClaude=!!window.claude||/claude|anthropic/.test(location.hostname);
+const REDIR=location.origin+location.pathname.replace(/index\.html$/,'');
+function spOn(){return sp.on&&!!sp.rt}
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function spLogin(){
+  const v=b64u(crypto.getRandomValues(new Uint8Array(48)));ls.set('ws-spv',v);
+  const ch2=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  const q=new URLSearchParams({response_type:'code',client_id:sp.cid,redirect_uri:REDIR,code_challenge_method:'S256',code_challenge:ch2,
+    scope:'user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative'});
+  location.href='https://accounts.spotify.com/authorize?'+q}
+async function spToken(body){
+  const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:sp.cid,...body})});
+  const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error||'Connexion Spotify refusée');
+  sp.tok=j.access_token;sp.exp=Date.now()+(j.expires_in-60)*1000;if(j.refresh_token)sp.rt=j.refresh_token;spSave()}
+async function spApi(method,path,body,retry){
+  if(!sp.tok||Date.now()>sp.exp)await spToken({grant_type:'refresh_token',refresh_token:sp.rt});
+  const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{Authorization:'Bearer '+sp.tok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(r.status===401&&!retry){sp.exp=0;return spApi(method,path,body,1)}
+  const tx2=await r.text();let j=null;try{j=tx2?JSON.parse(tx2):null}catch(e){}
+  if(!r.ok){const e=new Error(j?.error?.message||('Erreur Spotify '+r.status));e.status=r.status;e.reason=j?.error?.reason;throw e}
+  return j}
+async function spPlaylists(){const out=[];let url='/me/playlists?limit=50';
+  while(url&&out.length<300){const j=await spApi('GET',url);out.push(...j.items.filter(Boolean).map(p=>({id:p.id,uri:p.uri,name:p.name,total:p.tracks?.total??p.items?.total??0})));url=j.next?j.next.replace('https://api.spotify.com/v1',''):null}
+  sp.pls=out}
+async function spDevice(){const j=await spApi('GET','/me/player/devices');const d=j.devices||[];
+  return (d.find(x=>x.is_active)||d.find(x=>x.type==='Smartphone')||d[0]||{}).id}
+function spSched(d){clearTimeout(sp.t);if(!spOn())return;sp.t=setTimeout(spApply,d)}
+async function spApply(){
+  try{if(!playing||cur==='silence'){if(sp.last!=='pause'){sp.last='pause';await spApi('PUT','/me/player/pause').catch(()=>{})}return}
+    if(sp.last===cur)return;const pl=sp.map[cur];
+    if(!pl){sp.last=cur;toast('Aucune playlist Spotify pour « '+M[cur].n+' »');await spApi('PUT','/me/player/pause').catch(()=>{});return}
+    const dev=await spDevice();if(!dev){toast('Ouvre l’app Spotify sur ton téléphone, puis relance');return}
+    const k=cur;await spApi('PUT','/me/player/shuffle?state=true&device_id='+dev).catch(()=>{});
+    await spApi('PUT','/me/player/play?device_id='+dev,{context_uri:pl.uri,...(pl.total>1?{offset:{position:Math.random()*pl.total|0}}:{})});sp.last=k;
+  }catch(e){toast(e.reason==='PREMIUM_REQUIRED'?'Spotify Premium requis':e.status===404?'Ouvre l’app Spotify sur ton téléphone, puis relance':e.message)}}
+function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.innerHTML=html;x.appendChild(e);return e};
+  add('h3','Spotify');
+  if(onClaude){add('p','Spotify ne fonctionne pas depuis claude.ai. Ouvre la <b>version GitHub</b> de l’app pour lancer tes playlists Spotify.');return}
+  if(!sp.rt){
+    add('p','Lance une playlist Spotify par ambiance, en aléatoire, sur ton app Spotify. Premium requis.');
+    add('ol','<li>Sur <b>developer.spotify.com/dashboard</b>, crée une app (API : <b>Web API</b>).</li><li>Dans « Redirect URIs », colle exactement :<br><code></code></li><li>Copie le <b>Client ID</b> de l’app ici :</li>');
+    x.querySelector('code').textContent=REDIR;
+    const i=add('input','','ti');i.id='spcid';i.placeholder='Client ID';i.value=sp.cid;i.autocomplete='off';
+    const r=add('div','','row');const b=document.createElement('button');b.className='b pr';b.textContent='Se connecter à Spotify';
+    b.onclick=()=>{sp.cid=$('#spcid').value.trim();if(!/^[0-9a-f]{32}$/i.test(sp.cid))return toast('Client ID invalide (32 caractères)');spSave();spLogin()};r.appendChild(b);return}
+  const ck=add('label','','ck');const ci=document.createElement('input');ci.type='checkbox';ci.id='spon';ci.checked=sp.on;ck.append(ci,document.createTextNode('Utiliser Spotify au lieu des musiques de l’app'));
+  ci.onchange=()=>{sp.on=ci.checked;spSave();sp.last=null;applyGains();if(sp.on){if(playing)spSched(0)}else{spApi('PUT','/me/player/pause').catch(()=>{});if(playing){initAudio();ctx.resume();applyGains()}}};
+  add('p','Garde l’app Spotify ouverte en arrière-plan. Choisis une playlist par ambiance :');
+  if(!sp.pls.length){const r=add('div','','row');const b=document.createElement('button');b.className='b';b.textContent='Charger mes playlists';
+    b.onclick=async()=>{b.textContent='Chargement…';try{await spPlaylists();spUI()}catch(e){toast(e.message);b.textContent='Réessayer'}};r.appendChild(b)}
+  else MOODS.filter(m=>m.k!=='silence').forEach(m=>{const d=add('div','','spm');d.style.setProperty('--c',m.c);const l=document.createElement('span');l.textContent=m.n;
+    const sel=document.createElement('select');sel.className='ti';sel.id='sp-'+m.k;const o0=document.createElement('option');o0.value='';o0.textContent='— aucune —';sel.appendChild(o0);
+    sp.pls.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name+' ('+p.total+')';if(sp.map[m.k]?.id===p.id)o.selected=true;sel.appendChild(o)});
+    sel.onchange=()=>{const p=sp.pls.find(p=>p.id===sel.value);if(p)sp.map[m.k]=p;else delete sp.map[m.k];spSave();if(cur===m.k){sp.last=null;spSched(0)}};d.append(l,sel)});
+  const r=add('div','','row');const lo=document.createElement('button');lo.className='b dg';lo.textContent='Déconnecter Spotify';
+  lo.onclick=()=>{sp.tok='';sp.rt='';sp.on=false;sp.pls=[];spSave();spUI()};r.appendChild(lo);
+  if(sp.pls.length){const rl=document.createElement('button');rl.className='b';rl.textContent='Recharger les playlists';rl.onclick=async()=>{await spPlaylists().catch(e=>toast(e.message));spUI()};r.prepend(rl)}}
+(async()=>{const q=new URLSearchParams(location.search);
+  if(q.get('code')){history.replaceState(null,'',REDIR);
+    try{await spToken({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIR,code_verifier:ls.get('ws-spv','')});sp.on=true;spSave();await spPlaylists();toast('Spotify connecté');
+      document.querySelector('[data-v=mus]').click()}catch(e){toast(e.message)}}
+  else if(q.get('error')){history.replaceState(null,'',REDIR);toast('Connexion Spotify annulée')}
+  if(sp.rt&&!sp.pls.length)spPlaylists().then(spUI).catch(()=>{});
+  spUI()})();
+
+/* ---------- ui ---------- */
+const IC={play:'<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>',pause:'<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg>'};
+function ui(){document.documentElement.style.setProperty('--m',M[cur].c);$('#curn').textContent=M[cur].n;
+  $('#pp').innerHTML=playing?IC.pause:IC.play;$('#pp').setAttribute('aria-label',playing?'Mettre en pause':'Lancer la musique');
+  document.body.classList.toggle('playing',playing&&cur!=='silence');
+  document.querySelectorAll('#rcg button').forEach(b=>b.classList.toggle('on',b.dataset.k===cur))}
+$('#pp').onclick=()=>{if(!playing)start();else{playing=false;applyGains();spSched(0);ui()}};
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{view=b.dataset.v;
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+view));
+  $('#add').style.display=view==='read'?'':'none';if(view==='read'){layout();onScroll()}});
+
+(async()=>{
+  const demoMarks=ls.get('ws-demo',null)||DEMO.map((p,i)=>(i===0||DEMO[i-1].m!==p.m)?{i,f:0,m:p.m}:null).filter(Boolean);
+  chs=[{id:'demo',name:ls.get('ws-demoname','Démo (exemple)'),demo:true,marks:demoMarks}];
+  db=await openDb();
+  try{const all=await tx('ch','readonly',s=>s.getAll());if(all)chs.push(...all.sort((a,b)=>a.created-b.created))}catch(e){}
+  try{const au=await tx('au','readonly',s=>s.getAll());(au||[]).forEach(a=>setTracks(a.k,a.tracks||(a.blob?[{name:a.name,blob:a.blob}]:[])))}catch(e){}
+  musList();ui();await openCh(set.ch);
+})();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ctx&&playing)ctx.resume()});
+}
+</script>
+</body>
+</html>
