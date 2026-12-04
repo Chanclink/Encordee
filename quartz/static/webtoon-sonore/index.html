@@ -38,8 +38,11 @@ main{position:relative;overflow:hidden}
 #trk{position:relative;max-width:720px;margin:0 auto;min-height:100%}
 #trk.tx{max-width:680px;padding:64px 22px 40px 34px;font:18px/1.75 Literata,Georgia,serif;color:#e6e2da}
 #trk.tx p{margin:0 0 1em}
-#trk.tx p.sys{font:15px/1.55 ui-monospace,'JetBrains Mono',Menlo,monospace;color:#cfe3ff;background:rgba(80,140,255,.08);border-left:2px solid rgba(120,170,255,.6);padding:6px 12px;margin:0 0 4px;border-radius:0 6px 6px 0}
+#trk.tx p.sys{font:15px/1.55 ui-monospace,'JetBrains Mono',Menlo,monospace;color:#cfe3ff;background:rgba(80,140,255,.08);border-left:2px solid rgba(120,170,255,.6);padding:4px 12px;margin:0;border-radius:0}
+#trk.tx p.sys:not(.sys + .sys){padding-top:9px;border-top-right-radius:6px}
+#trk.tx p.sys:has(+ p:not(.sys)),#trk.tx p.sys:last-child{padding-bottom:9px;border-bottom-right-radius:6px}
 #trk.tx p.sys+p:not(.sys){margin-top:1em}
+#trk.tx .sk{font-family:ui-monospace,'JetBrains Mono',Menlo,monospace;font-size:.86em;color:#cfe3ff;background:rgba(80,140,255,.1);border-radius:4px;padding:0 3px}
 #trk.tx h3{font:600 26px/1.2 Literata,Georgia,serif;margin:0 0 1.2em;color:#fff}
 .nx{display:flex;justify-content:center;padding:28px 16px 60px}
 #ai{margin-top:14px;padding:14px;border-radius:12px;border:1px solid var(--ln);background:var(--bg)}
@@ -178,6 +181,8 @@ select.ti{appearance:auto}
     <label class="sl">Volume <input type="range" id="vol" min="0" max="1" step=".05"></label>
     <label class="sl">Changements de musique <span>Peu fréquents : une musique dure plusieurs minutes. Fréquents : suit chaque repère.</span></label>
     <div class="row" id="frq" style="margin:0 0 10px"></div>
+    <label class="sl">Où lis-tu sur l'écran ? <span>La musique change quand un passage atteint cette hauteur.</span></label>
+    <div class="row" id="ryr" style="margin:0 0 10px"></div>
     <label class="sl">Durée du fondu <span id="fdv"></span><input type="range" id="fd" min=".5" max="6" step=".5"></label>
     <div id="spx"></div>
     <div id="ml"></div>
@@ -341,7 +346,8 @@ let chs=[],ch=null,urls=[],marks=[];
 const rd=$('#rd'),trk=$('#trk');
 const items=()=>[...trk.querySelectorAll('.it')];
 const posOf=(m,els)=>{const e=els[m.i];return e?e.offsetTop+m.f*e.offsetHeight:0};
-const readY=()=>rd.scrollTop+rd.clientHeight*.45;
+const RYS={haut:{v:.3,n:'Haut'},milieu:{v:.45,n:'Milieu'},bas:{v:.7,n:'Bas'}};const ryv=()=>(RYS[set.ry]||RYS.milieu).v;
+const readY=()=>rd.scrollTop+rd.clientHeight*ryv();
 async function openCh(id){
   ch=chs.find(c=>c.id===id)||chs[0];set.ch=ch.id;ls.set('ws-set',set);
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
@@ -349,7 +355,7 @@ async function openCh(id){
   if(ch.demo){trk.innerHTML=DEMO.map((p,i)=>`<div class="it dp" style="height:${p.h}px">${demoSvg(p,i)}${p.b.map(b=>`<div class="bub ${b[0]}" style="margin-top:14px">${b[1]}</div>`).join('')}</div>`).join('')}
   else if(ch.images){trk.innerHTML='';ch.images.forEach(bl=>{const u=URL.createObjectURL(bl);urls.push(u);const im=new Image();im.className='it';im.alt='';im.src=u;trk.appendChild(im)});
     await Promise.all(items().map(im=>im.decode?im.decode().catch(()=>{}):0))}
-  if(ch.kind==='text'){trk.className='tx';trk.innerHTML='';const rx=castRx(ch);let ps=false;ch.paras.forEach((t,i)=>{const e=document.createElement(i===0&&ch.head?'h3':'p');const sy=isSys(t)||ps&&/^[A-Z][A-Za-z' ]{0,24}:\s*\S/.test(t)&&t.length<400;ps=sy&&i>0;e.className='it'+(sy?' sys':'');fillNames(e,t,rx);trk.appendChild(e)});const pv=prevSum(ch);if(pv){const d=document.createElement('div');d.className='recap';d.innerHTML='<b>Précédemment</b> ';d.append(pv);trk.insertBefore(d,trk.firstChild)}}
+  if(ch.kind==='text'){trk.className='tx';trk.innerHTML='';const rx=castRx(ch);let ps=false;ch.paras.forEach((t,i)=>{const e=document.createElement(i===0&&ch.head?'h3':'p');const sy=isSys(t)||ps&&/^[A-Z][A-Za-z' ]{0,24}:\s*\S/.test(t)&&t.length<400;ps=sy&&i>0;e.className='it'+(sy?' sys':'');fillText(e,t,rx,sy);trk.appendChild(e)});const pv=prevSum(ch);if(pv){const d=document.createElement('div');d.className='recap';d.innerHTML='<b>Précédemment</b> ';d.append(pv);trk.insertBefore(d,trk.firstChild)}}
   const ni=chs.indexOf(ch)+1;if(ni<chs.length){const nx=document.createElement('div');nx.className='nx';const b=document.createElement('button');b.className='b pr';b.textContent='Chapitre suivant →';b.onclick=()=>openCh(chs[ni].id);nx.appendChild(b);trk.appendChild(nx)}
   marks=ch.marks;layout();rd.scrollTop=ls.get('ws-pos',{})[ch.id]||0;onScroll();
   $('#hint').style.display=marks.length?'none':'block';
@@ -395,7 +401,7 @@ function onScroll(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
   const p=ls.get('ws-pos',{});p[ch.id]=Math.round(rd.scrollTop);ls.set('ws-pos',p)})}
 rd.addEventListener('scroll',onScroll,{passive:true});
 new ResizeObserver(()=>{layout();onScroll()}).observe(trk);
-$('#rib').addEventListener('click',e=>{const r=$('#rib').getBoundingClientRect();rd.scrollTop=(e.clientY-r.top)/r.height*trk.scrollHeight-rd.clientHeight*.45});
+$('#rib').addEventListener('click',e=>{const r=$('#rib').getBoundingClientRect();rd.scrollTop=(e.clientY-r.top)/r.height*trk.scrollHeight-rd.clientHeight*ryv()});
 async function saveCh(){if(ch.demo)ls.set('ws-demo',ch.marks);else try{await tx('ch','readwrite',s=>s.put(ch))}catch(e){toast('Sauvegarde impossible')}}
 
 /* ---------- feuille ambiance ---------- */
@@ -528,6 +534,7 @@ async function importPdf(f){
       const right=Math.max(...real.map(l=>l.r));
       real.forEach((l,i)=>{const t=l.t.replace(/\s+/g,' ').trim();if(!useOl&&HEAD.test(t)&&t.length<90){if(cur)paras.push(cur);paras.push('§'+t);cur='';return}
         if(cur&&/^[\[<][^\]>]*([\]>]+\.?)?$/.test(t)&&/[.!?"”…\]>)]$/.test(cur)){paras.push(cur);cur=''}
+        else if(cur&&/^["“'‘]|^-(?!-)\S/.test(t)&&/[.!?…"”'’\]>]$/.test(cur)){paras.push(cur);cur=''}
         cur+=(cur&&!cur.endsWith('-')?' ':'')+t;const next=real[i+1];
         if(/^[\[<][^\]>]*[\]>]+\.?$/.test(cur)&&next&&/^["“\[<A-Z]/.test(next.t.trim())||l.r<right-25||(next&&l.y-next.y>(l.gap||0)*1.6&&i>0)||!next&&/[.!?"”…»\]]$/.test(t)){paras.push(cur);cur=''}
         if(next)next.gap=l.y-next.y})}
@@ -576,6 +583,8 @@ function fillNames(e,t,R){if(!R){e.textContent=t;return}let last=0;R.rx.lastInde
   while((m=R.rx.exec(t))){const st=m.index+m[1].length,w=m[2],x=R.map.get(w.toLowerCase());if(!x)continue;
     e.append(t.slice(last,st));const sp2=document.createElement('span');sp2.className='nm';sp2.dataset.p=x.id;sp2.style.setProperty('--cc',x.col);sp2.textContent=w;e.append(sp2);last=st+w.length}
   e.append(t.slice(last))}
+function fillText(e,t,R,sy){if(sy)return fillNames(e,t,R);const parts=t.split(/(\[[^\[\]]{1,80}\]|<<[^<>]{1,80}>>|<[^<>]{1,60}>)/);
+  parts.forEach((x,i)=>{if(!x)return;if(i%2){const s3=document.createElement('span');s3.className='sk';fillNames(s3,x,R);e.appendChild(s3)}else{const f=document.createDocumentFragment();const d=document.createElement('span');fillNames(d,x,R);while(d.firstChild)f.appendChild(d.firstChild);e.appendChild(f)}})}
 function prevSum(c){if(!c.book)return '';const bk=chs.filter(x=>x.book===c.book),i=bk.indexOf(c);for(let j=i-1;j>=0&&j>=i-3;j--)if(bk[j].sum)return bk[j].sum;return ''}
 trk.addEventListener('click',e=>{const n=e.target.closest('.nm');if(n)card(n.dataset.p)});
 function card(id,edit){
@@ -678,6 +687,8 @@ $('#vol').value=set.vol;$('#fd').value=set.fade;$('#fdv').textContent=set.fade+'
 $('#vol').oninput=e=>{set.vol=+e.target.value;if(master)master.gain.setTargetAtTime(set.vol,ctx.currentTime,.05);ls.set('ws-set',set)};
 function frqUI(){$('#frq').innerHTML='';Object.entries(FREQ).forEach(([k,v])=>{const b=document.createElement('button');b.className='b'+((set.freq||'eq')===k?' pr':'');b.textContent=v.n;b.onclick=()=>{set.freq=k;ls.set('ws-set',set);frqUI();raf=0;onScroll()};$('#frq').appendChild(b)})}
 frqUI();
+function ryUI(){$('#ryr').innerHTML='';const L=$('#line');if(L)L.style.top=(ryv()*100)+'%';Object.entries(RYS).forEach(([k,v])=>{const b=document.createElement('button');b.className='b'+((set.ry||'milieu')===k?' pr':'');b.textContent=v.n;b.onclick=()=>{set.ry=k;ls.set('ws-set',set);ryUI();raf=0;onScroll()};$('#ryr').appendChild(b)})}
+ryUI();
 $('#fd').oninput=e=>{set.fade=+e.target.value;$('#fdv').textContent=set.fade+' s';ls.set('ws-set',set)};
 
 /* ---------- Spotify ---------- */
