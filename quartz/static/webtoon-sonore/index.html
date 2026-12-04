@@ -131,6 +131,8 @@ select.ti{appearance:auto}
 .facts span{color:var(--mu);font-size:13px;margin-left:6px;white-space:nowrap}
 .recap{margin:0 0 1.4em;padding:12px 14px;border-left:3px solid var(--m);background:var(--pn);font:15px/1.5 Barlow,sans-serif;color:var(--mu)}
 .recap b{color:var(--ink)}
+#bkp{position:absolute;left:12px;right:32px;top:62px;z-index:6;display:none;align-items:center;gap:10px;background:var(--pn);border:1px solid var(--m);border-radius:12px;padding:8px 8px 8px 14px;font-size:15px}
+#bkt{flex:1}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:30;display:none;max-width:90%}
 @media(max-width:420px){.logo b{display:none}.tabs button{padding:0 10px;font-size:14px}}
 </style>
@@ -149,6 +151,7 @@ select.ti{appearance:auto}
     <div id="line"></div>
     <div id="rib"><div id="ribs"></div><div id="th"></div></div>
     <button id="chb"><span id="chn">Démo</span> ▾</button>
+    <div id="bkp"><span id="bkt"></span><button class="b" id="bks">Arrêter</button></div>
     <div id="hint">Fais défiler jusqu'au moment voulu (la <b>flèche à gauche</b> marque ta ligne de lecture), puis touche <b>+ Ambiance</b>.</div>
   </section>
   <section class="view" id="v-rc"><div class="pad" id="rc"><div class="wrap">
@@ -378,6 +381,7 @@ $('#smd').onclick=()=>{const i=marks.indexOf(editing);if(i>=0)marks.splice(i,1);
 const close=()=>document.querySelectorAll('.sh').forEach(s=>s.classList.remove('on'));
 document.querySelectorAll('.sh').forEach(s=>s.addEventListener('click',e=>{if(e.target===s||e.target.hasAttribute('data-x'))close()}));
 $('#add').onclick=()=>sheetMood(null);
+$('#bks').onclick=()=>{bk.run=false;$('#bkp').style.display='none'};
 
 /* ---------- feuille chapitres ---------- */
 function sheetCh(){
@@ -392,6 +396,10 @@ function sheetCh(){
   row.appendChild(cp);
   if(ch.book){const cb=document.createElement('button');cb.className='b';cb.textContent='Copier repères et personnages du livre';
     cb.onclick=()=>{const o={v:2,marks:{},sums:{},cast:getCast(ch.book)};chs.filter(c=>c.book===ch.book).forEach(c=>{if(c.marks.length)o.marks[c.name]=c.marks;if(c.sum)o.sums[c.name]=c.sum});navigator.clipboard.writeText(JSON.stringify(o)).then(()=>toast(Object.keys(o.marks).length+' chapitres et '+o.cast.length+' personnages copiés'),()=>toast('Copie refusée'))};row.appendChild(cb)}
+  if(ch.book){const db2=document.createElement('button');db2.className='b dg';db2.textContent='Supprimer tout ce livre';
+    db2.onclick=async()=>{if(db2.dataset.ok!=='1'){db2.dataset.ok='1';db2.textContent='Toucher encore pour confirmer';return}
+      const b=ch.book,gone=chs.filter(c=>c.book===b);for(const c of gone){try{await tx('ch','readwrite',s=>s.delete(c.id))}catch(e){}}
+      chs=chs.filter(c=>c.book!==b);try{localStorage.removeItem(castKey(b))}catch(e){}close();openCh('demo');toast('Livre supprimé')};row.appendChild(db2)}
   if(!ch.demo){const del=document.createElement('button');del.className='b dg';del.textContent='Supprimer ce chapitre';
     del.onclick=async()=>{if(del.dataset.ok!=='1'){del.dataset.ok='1';del.textContent='Toucher encore pour confirmer';return}
       await tx('ch','readwrite',s=>s.delete(ch.id));chs=chs.filter(c=>c!==ch);close();openCh('demo')};row.appendChild(del)}
@@ -401,6 +409,8 @@ function sheetCh(){
     p.textContent=sample?'Claude lit le chapitre et place les repères pour toi. Tu peux ensuite les corriger.':'Analyse par Claude indisponible dans cette vue (ouvre la page depuis claude.ai).';
     box.append(t,p);
     if(sample){const go=document.createElement('button');go.className='b pr';go.id='aigo';go.textContent=ch.marks.length?'Refaire l’analyse':'Analyser ce chapitre';go.onclick=()=>{close();analyse(true)};
+      const left=chs.filter(x=>x.book===ch.book&&!x.marks.length).length;
+      if(left){const ab=document.createElement('button');ab.className='b';ab.id='aibook';ab.textContent=`Analyser tout le livre (${left} chapitre${left>1?'s':''} restant${left>1?'s':''})`;ab.onclick=()=>{close();analyseBook()};box.append(ab)}
       const ck=document.createElement('label');ck.className='ck';const ci=document.createElement('input');ci.type='checkbox';ci.id='aiauto';ci.checked=!!set.auto;
       ci.onchange=()=>{set.auto=ci.checked;ls.set('ws-set',set)};ck.append(ci,document.createTextNode('Analyser tout seul chaque nouveau chapitre'));box.append(go,ck)}
     ed.appendChild(box)}
@@ -456,14 +466,21 @@ async function importPdf(f){
   const hn=$('#hint');hn.style.display='block';hn.textContent='Ouverture du PDF…';
   try{const L=await loadPdfJs(),pdf=await L.getDocument({data:await f.arrayBuffer()}).promise;
     const book=f.name.replace(/\.pdf$/i,'').replace(/[_]+/g,' ').trim(),paras=[];let cur='';
+    const starts=new Map();
+    try{const ol=await pdf.getOutline()||[];const flat=[];const walk=a=>a.forEach(o=>{flat.push(o);if(o.items?.length)walk(o.items)});walk(ol);
+      for(const o of flat){try{let d=o.dest;if(typeof d==='string')d=await pdf.getDestination(d);if(!Array.isArray(d))continue;
+        const pi=typeof d[0]==='number'?d[0]:await pdf.getPageIndex(d[0]);const t=(o.title||'').replace(/\s+/g,' ').trim();
+        if(t&&!starts.has(pi+1))starts.set(pi+1,t)}catch(e){}}}catch(e){}
+    const useOl=starts.size>=3;
     for(let pg=1;pg<=pdf.numPages;pg++){
       if(pg%10===0)hn.textContent=`Lecture du PDF : page ${pg} / ${pdf.numPages}…`;
+      if(useOl&&starts.has(pg)){if(cur)paras.push(cur);cur='';paras.push('§'+starts.get(pg))}
       const page=await pdf.getPage(pg),tc=await page.getTextContent(),lines=[];
       tc.items.forEach(it=>{if(!it.str)return;const y=Math.round(it.transform[5]),x=it.transform[4];let l=lines.find(l=>Math.abs(l.y-y)<3);
         if(!l){l={y,x,r:0,t:''};lines.push(l)}l.t+=it.str;l.r=Math.max(l.r,x+it.width);l.x=Math.min(l.x,x)});
       lines.sort((a,b)=>b.y-a.y);const real=lines.filter(l=>l.t.trim()&&!/^\s*\d{1,4}\s*$/.test(l.t));if(!real.length)continue;
       const right=Math.max(...real.map(l=>l.r));
-      real.forEach((l,i)=>{const t=l.t.replace(/\s+/g,' ').trim();if(HEAD.test(t)&&t.length<90){if(cur)paras.push(cur);paras.push('§'+t);cur='';return}
+      real.forEach((l,i)=>{const t=l.t.replace(/\s+/g,' ').trim();if(!useOl&&HEAD.test(t)&&t.length<90){if(cur)paras.push(cur);paras.push('§'+t);cur='';return}
         cur+=(cur&&!cur.endsWith('-')?' ':'')+t;const next=real[i+1];
         if(l.r<right-25||(next&&l.y-next.y>(l.gap||0)*1.6&&i>0)||!next&&/[.!?"”…»\]]$/.test(t)){paras.push(cur);cur=''}
         if(next)next.gap=l.y-next.y})}
@@ -472,10 +489,10 @@ async function importPdf(f){
     const secs=[];let s=null;
     paras.forEach(p=>{if(p[0]==='§'){s={title:p.slice(1),paras:[p.slice(1)],head:true};secs.push(s)}else{if(!s){s={title:'Début',paras:[],head:false};secs.push(s)}s.paras.push(p)}});
     const out=[],t0=Date.now(),MAX=220;
-    secs.forEach(x=>{if(x.paras.join('').length<300)return;const parts=Math.ceil(x.paras.length/MAX);
+    secs.forEach(x=>{if(x.paras.join('').length<300||/^(covers?|couverture|cover)$/i.test(x.title))return;const parts=Math.ceil(x.paras.length/MAX);
       for(let k=0;k<parts;k++){const sl=x.paras.slice(k*MAX,(k+1)*MAX);const nm=(x.title+(parts>1?` · partie ${k+1}/${parts}`:'')).slice(0,80);
         out.push({id:'p'+t0+'-'+out.length,name:nm,book,kind:'text',head:k===0&&x.head,created:t0+out.length,paras:k===0?sl:[nm,...sl],marks:[]});if(k>0)out[out.length-1].head=true}});
-    hn.style.display='none';await addBook(out);
+    hn.style.display='none';await addBook(out);if(useOl)toast(out.length+' chapitres (découpés d’après les signets du PDF)');
   }catch(e){hn.textContent=e.message==='lib'?'Connexion nécessaire pour lire un PDF.':(e.message||'PDF illisible.')}
 }
 
@@ -543,9 +560,18 @@ $('#pq').addEventListener('input',pplList);
 $('#padd').onclick=()=>{const all=getCast(ch.book);const x={id:'p'+Date.now().toString(36),name:'Nouveau personnage',aliases:[],facts:[],first:chIdx(ch),col:PCOL[all.length%PCOL.length]};all.push(x);setCast(ch.book,all);card(x.id,1)};
 
 /* ---------- analyse par Claude ---------- */
-let sample=null,busy=false;
-async function analyse(manual){
-  if(!sample||busy||ch.kind!=='text')return;busy=true;const c=ch;
+let sample=null,busy=false;const bk={run:false,err:''};
+async function analyseBook(){
+  if(bk.run)return;const book=ch.book,list=chs.filter(x=>x.book===book),todo=list.filter(x=>!x.marks.length);
+  if(!todo.length)return toast('Tout le livre est déjà analysé');
+  bk.run=true;bk.err='';const bar=$('#bkp');bar.style.display='flex';let n=0;
+  for(const c of todo){if(!bk.run)break;n++;$('#bkt').textContent=`Analyse du livre : ${n}/${todo.length} · ${c.name}`;
+    const ok=await analyse(false,c);
+    if(!ok){if(bk.err==='rate_limited'){$('#bkt').textContent='Limite atteinte, pause d’une minute…';await new Promise(r=>setTimeout(r,60000));if(bk.run&&await analyse(false,c))continue}
+      $('#bkt').textContent='Analyse interrompue au chapitre « '+c.name+' ». Relance pour continuer.';bk.run=false;$('#hint').style.display='none';return}}
+  $('#bkt').textContent=bk.run?'Livre entier analysé':'Analyse mise en pause, relance pour continuer';bk.run=false;$('#hint').style.display='none';setTimeout(()=>{if(!bk.run)bar.style.display='none'},6000)}
+async function analyse(manual,tc){
+  const c=tc||ch;if(!sample||busy||c.kind!=='text')return false;busy=true;let ok=false;
   const prev=$('#curn').textContent;$('#hint').style.display='block';$('#hint').textContent='Claude lit le chapitre : ambiances et personnages…';
   const txt=c.paras.map((t,i)=>i+': '+t.slice(0,600)).join('\n');
   const idx=chIdx(c),known=getCast(c.book).filter(x=>x.first<=idx).map(x=>x.name+(x.aliases.length?' ('+x.aliases.map(a=>a.t).join(', ')+')':'')).join(' ; ')||'aucun';
@@ -568,11 +594,11 @@ ${txt}`;
     const nm=am.filter(o=>M[o.m]&&Number.isInteger(o.p)&&o.p>=0&&o.p<c.paras.length).map(o=>({i:o.p,f:0,m:o.m}));
     if(!nm.length)throw {message:'Réponse vide'};
     if(Array.isArray(v?.personnages))mergeCast(c.book,idx,v.personnages);if(typeof v?.resume==='string')c.sum=v.resume.slice(0,600);
-    c.marks=nm;const keep=ch;ch=c;await saveCh();ch=keep;if(ch===c){marks=c.marks;openCh(c.id)}
-    if(!playing)start();toast(nm.length+' ambiances et '+(v?.personnages?.length||0)+' personnages');$('#hint').style.display='none';
+    c.marks=nm;const keep=ch;ch=c;await saveCh();ch=keep;if(ch===c){marks=c.marks;openCh(c.id)}ok=true;
+    if(!tc&&!playing)start();toast(nm.length+' ambiances et '+(v?.personnages?.length||0)+' personnages');$('#hint').style.display='none';
   }catch(e){$('#hint').textContent=e.code==='rate_limited'?'Trop de demandes, réessaie dans un moment.':e.code==='not_granted'?'Analyse non autorisée.':'L’analyse a échoué. Tu peux placer les ambiances à la main.';
-    if(e.code==='not_granted')sample=null}
-  busy=false;
+    if(e.code==='not_granted')sample=null;sample&&(bk.err=e.code||'x')}
+  busy=false;return ok;
 }
 window.claude?.use?.('sample').then(s=>{sample=s;if(s&&ch&&ch.kind==='text'&&!ch.marks.length&&set.auto)analyse(false)}).catch(()=>{});
 
