@@ -38,6 +38,8 @@ main{position:relative;overflow:hidden}
 #trk{position:relative;max-width:720px;margin:0 auto;min-height:100%}
 #trk.tx{max-width:680px;padding:64px 22px 40px 34px;font:18px/1.75 Literata,Georgia,serif;color:#e6e2da}
 #trk.tx p{margin:0 0 1em}
+#trk.tx p.sys{font:15px/1.55 ui-monospace,'JetBrains Mono',Menlo,monospace;color:#cfe3ff;background:rgba(80,140,255,.08);border-left:2px solid rgba(120,170,255,.6);padding:6px 12px;margin:0 0 4px;border-radius:0 6px 6px 0}
+#trk.tx p.sys+p:not(.sys){margin-top:1em}
 #trk.tx h3{font:600 26px/1.2 Literata,Georgia,serif;margin:0 0 1.2em;color:#fff}
 .nx{display:flex;justify-content:center;padding:28px 16px 60px}
 #ai{margin-top:14px;padding:14px;border-radius:12px;border:1px solid var(--ln);background:var(--bg)}
@@ -347,7 +349,7 @@ async function openCh(id){
   if(ch.demo){trk.innerHTML=DEMO.map((p,i)=>`<div class="it dp" style="height:${p.h}px">${demoSvg(p,i)}${p.b.map(b=>`<div class="bub ${b[0]}" style="margin-top:14px">${b[1]}</div>`).join('')}</div>`).join('')}
   else if(ch.images){trk.innerHTML='';ch.images.forEach(bl=>{const u=URL.createObjectURL(bl);urls.push(u);const im=new Image();im.className='it';im.alt='';im.src=u;trk.appendChild(im)});
     await Promise.all(items().map(im=>im.decode?im.decode().catch(()=>{}):0))}
-  if(ch.kind==='text'){trk.className='tx';trk.innerHTML='';const rx=castRx(ch);ch.paras.forEach((t,i)=>{const e=document.createElement(i===0&&ch.head?'h3':'p');e.className='it';fillNames(e,t,rx);trk.appendChild(e)});const pv=prevSum(ch);if(pv){const d=document.createElement('div');d.className='recap';d.innerHTML='<b>Précédemment</b> ';d.append(pv);trk.insertBefore(d,trk.firstChild)}}
+  if(ch.kind==='text'){trk.className='tx';trk.innerHTML='';const rx=castRx(ch);ch.paras.forEach((t,i)=>{const e=document.createElement(i===0&&ch.head?'h3':'p');e.className='it'+(isSys(t)?' sys':'');fillNames(e,t,rx);trk.appendChild(e)});const pv=prevSum(ch);if(pv){const d=document.createElement('div');d.className='recap';d.innerHTML='<b>Précédemment</b> ';d.append(pv);trk.insertBefore(d,trk.firstChild)}}
   const ni=chs.indexOf(ch)+1;if(ni<chs.length){const nx=document.createElement('div');nx.className='nx';const b=document.createElement('button');b.className='b pr';b.textContent='Chapitre suivant →';b.onclick=()=>openCh(chs[ni].id);nx.appendChild(b);trk.appendChild(nx)}
   marks=ch.marks;layout();rd.scrollTop=ls.get('ws-pos',{})[ch.id]||0;onScroll();
   $('#hint').style.display=marks.length?'none':'block';
@@ -505,6 +507,7 @@ function loadPdfJs(){return window.pdfjsLib?Promise.resolve(window.pdfjsLib):new
   sc.onload=()=>{const L=window.pdfjsLib;fetch('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js').then(r=>r.text()).then(t=>{L.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([t],{type:'text/javascript'}));res(L)}).catch(()=>{L.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';res(L)})};
   sc.onerror=()=>rej(new Error('lib'));document.head.appendChild(sc)})}
 const HEAD=/^(prologue|epilogue|épilogue|interlude|side story|(episode|épisode|chapter|chapitre|ch\.)\s*\d+)\b[^"”»]*$/i;
+const isSys=t=>t.length<500&&(/^\[/.test(t)&&/^[.!\s]*$/.test(t.replace(/\[[^\]]*\]/g,''))||/^<<?[^<>]+>>?\.?$/.test(t)||/^-(?!-)\S/.test(t)&&t.length<300);
 async function importPdf(f){
   const hn=$('#hint');hn.style.display='block';hn.textContent='Ouverture du PDF…';
   try{const L=await loadPdfJs(),pdf=await L.getDocument({data:await f.arrayBuffer()}).promise;
@@ -524,8 +527,9 @@ async function importPdf(f){
       lines.sort((a,b)=>b.y-a.y);const real=lines.filter(l=>l.t.trim()&&!/^\s*\d{1,4}\s*$/.test(l.t));if(!real.length)continue;
       const right=Math.max(...real.map(l=>l.r));
       real.forEach((l,i)=>{const t=l.t.replace(/\s+/g,' ').trim();if(!useOl&&HEAD.test(t)&&t.length<90){if(cur)paras.push(cur);paras.push('§'+t);cur='';return}
+        if(cur&&/^[\[<][^\]>]*([\]>]+\.?)?$/.test(t)&&/[.!?"”…\]>)]$/.test(cur)){paras.push(cur);cur=''}
         cur+=(cur&&!cur.endsWith('-')?' ':'')+t;const next=real[i+1];
-        if(l.r<right-25||(next&&l.y-next.y>(l.gap||0)*1.6&&i>0)||!next&&/[.!?"”…»\]]$/.test(t)){paras.push(cur);cur=''}
+        if(/^[\[<][^\]>]*[\]>]+\.?$/.test(cur)&&next&&/^["“\[<A-Z]/.test(next.t.trim())||l.r<right-25||(next&&l.y-next.y>(l.gap||0)*1.6&&i>0)||!next&&/[.!?"”…»\]]$/.test(t)){paras.push(cur);cur=''}
         if(next)next.gap=l.y-next.y})}
     if(cur)paras.push(cur);
     if(paras.filter(p=>p[0]!=='§').join('').length<500)throw new Error('Pas de texte lisible dans ce PDF (c’est peut-être des images scannées).');
