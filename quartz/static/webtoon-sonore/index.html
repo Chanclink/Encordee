@@ -674,8 +674,19 @@ async function spApi(method,path,body,retry){
 async function spPlaylists(){const out=[];let url='/me/playlists?limit=50';
   while(url&&out.length<300){const j=await spApi('GET',url);out.push(...j.items.filter(Boolean).map(p=>({id:p.id,uri:p.uri,name:p.name,total:p.tracks?.total??p.items?.total??0})));url=j.next?j.next.replace('https://api.spotify.com/v1',''):null}
   sp.pls=out}
-async function spDevice(){const j=await spApi('GET','/me/player/devices');const d=j.devices||[];
-  return (d.find(x=>x.is_active)||d.find(x=>x.type==='Smartphone')||d[0]||{}).id}
+async function spDevices(){const j=await spApi('GET','/me/player/devices');return (j?.devices||[]).filter(x=>!x.is_restricted)}
+async function spDevice(){
+  for(let t=0;t<3;t++){const d=await spDevices();const pick=d.find(x=>x.is_active)||d.find(x=>x.id===sp.dev)||d.find(x=>x.type==='Smartphone')||d[0];
+    if(pick){if(!pick.is_active){await spApi('PUT','/me/player',{device_ids:[pick.id],play:false}).catch(()=>{});await new Promise(r=>setTimeout(r,900))}
+      sp.dev=pick.id;return pick.id}
+    await new Promise(r=>setTimeout(r,1500))}
+  return null}
+function spNoDevice(pl){const h=$('#hint');h.style.display='block';h.innerHTML='';
+  const t=document.createElement('div');t.innerHTML='<b>Spotify ne trouve pas ton téléphone.</b> Ouvre la playlist dans Spotify, lance un morceau, puis reviens ici : la musique suivra les ambiances.';
+  const a=document.createElement('a');a.className='b pr';a.style.cssText='display:inline-grid;place-items:center;margin-top:10px;text-decoration:none';a.textContent='Ouvrir Spotify';
+  a.href=pl?'https://open.spotify.com/playlist/'+pl.id:'https://open.spotify.com/';a.target='_blank';a.rel='noopener';
+  const x=document.createElement('button');x.className='b';x.style.marginLeft='8px';x.textContent='OK';x.onclick=()=>{h.style.display='none'};
+  h.append(t,a,x);sp.last=null}
 /* Playlists proposées : titre|artiste (|c = classique, interprète libre) */
 const PLAY={
 calme:`Fantasy Note|HOYO-MiX
@@ -890,10 +901,12 @@ async function spApply(){
   try{if(!playing||cur==='silence'){if(sp.last!=='pause'){sp.last='pause';await spApi('PUT','/me/player/pause').catch(()=>{})}return}
     if(sp.last===cur)return;const pl=sp.map[cur];
     if(!pl){sp.last=cur;toast('Aucune playlist Spotify pour « '+M[cur].n+' »');await spApi('PUT','/me/player/pause').catch(()=>{});return}
-    const dev=await spDevice();if(!dev){toast('Ouvre l’app Spotify sur ton téléphone, puis relance');return}
+    const dev=await spDevice();if(!dev)return spNoDevice(pl);
     const k=cur;await spApi('PUT','/me/player/shuffle?state=true&device_id='+dev).catch(()=>{});
-    await spApi('PUT','/me/player/play?device_id='+dev,{context_uri:pl.uri,...(pl.total>1?{offset:{position:Math.random()*pl.total|0}}:{})});sp.last=k;
-  }catch(e){toast(e.reason==='PREMIUM_REQUIRED'?'Spotify Premium requis':e.status===404?'Ouvre l’app Spotify sur ton téléphone, puis relance':e.message)}}
+    const body={context_uri:pl.uri,...(pl.total>1?{offset:{position:Math.random()*pl.total|0}}:{})};
+    try{await spApi('PUT','/me/player/play?device_id='+dev,body)}catch(e){if(e.status!==404)throw e;await new Promise(r=>setTimeout(r,1500));await spApi('PUT','/me/player/play?device_id='+dev,body)}
+    sp.last=k;
+  }catch(e){if(e.reason==='PREMIUM_REQUIRED')toast('Spotify Premium requis');else if(e.status===404)spNoDevice(sp.map[cur]);else toast(e.message)}}
 function spUI2(){const o=$('#spbuild pre')?.textContent;spUI();const n=$('#spbuild pre');if(n&&o)n.textContent=o}
 function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.innerHTML=html;x.appendChild(e);return e};
   add('h3','Spotify');
@@ -929,6 +942,9 @@ function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{cons
     const sel=document.createElement('select');sel.className='ti';sel.id='sp-'+m.k;const o0=document.createElement('option');o0.value='';o0.textContent='— aucune —';sel.appendChild(o0);
     sp.pls.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name+' ('+p.total+')';if(sp.map[m.k]?.id===p.id)o.selected=true;sel.appendChild(o)});
     sel.onchange=()=>{const p=sp.pls.find(p=>p.id===sel.value);if(p)sp.map[m.k]=p;else delete sp.map[m.k];spSave();if(cur===m.k){sp.last=null;spSched(0)}};d.append(l,sel)});
+  const dg=add('div','','row');const db3=document.createElement('button');db3.className='b';db3.textContent='Vérifier mes appareils';const dgo=document.createElement('p');dgo.style.margin='8px 0 0';
+  db3.onclick=async()=>{dgo.textContent='Recherche…';try{const d=await spDevices();dgo.textContent=d.length?'Spotify voit : '+d.map(x=>x.name+' ('+x.type+(x.is_active?', actif':'')+')').join(' · '):'Aucun appareil. Ouvre l’app Spotify et lance un morceau, puis réessaie.'}catch(e){dgo.textContent='Erreur : '+e.message}};
+  dg.appendChild(db3);x.appendChild(dgo);
   const r=add('div','','row');const lo=document.createElement('button');lo.className='b dg';lo.textContent='Déconnecter Spotify';
   lo.onclick=()=>{sp.tok='';sp.rt='';sp.on=false;sp.pls=[];spSave();spUI()};r.appendChild(lo);
   if(sp.pls.length){const rl=document.createElement('button');rl.className='b';rl.textContent='Recharger les playlists';rl.onclick=async()=>{await spPlaylists().catch(e=>toast(e.message));spUI()};r.prepend(rl)}}
