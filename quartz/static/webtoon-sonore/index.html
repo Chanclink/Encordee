@@ -799,7 +799,7 @@ async function spApi(method,path,body,retry,n429=0){
   const t0=Date.now();const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{Authorization:'Bearer '+sp.tok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
   const raH=r.headers.get('Retry-After');spLog(method+' '+path.slice(0,140)+' → '+r.status+' en '+(Date.now()-t0)+' ms'+(raH?' · Retry-After '+raH:''));
   if(r.status===401&&!retry){sp.exp=0;return spApi(method,path,body,1,n429)}
-  if(r.status===429){const ra=+raH||Math.min(60,2*Math.pow(2,n429));spLog('pause de '+ra+' s');if(ra>180||n429>=6){const e=new Error('Spotify a temporairement bloqué les demandes'+(ra>180?' (encore '+Math.ceil(ra/60)+' min)':'')+'. Réessaie plus tard : ce qui est déjà trouvé est gardé.');e.status=429;e.hard=true;throw e}
+  if(r.status===429){const ra=+raH||[15,30][n429]||30;spLog('pause de '+ra+' s');if(ra>180||n429>=2){const e=new Error('Spotify bloque la recherche pour le moment'+(ra>180?' (encore '+Math.ceil(ra/60)+' min)':'')+'. Réessaie dans une heure ou demain : ça reprendra là où ça s’est arrêté, rien n’est perdu.');e.status=429;e.hard=true;sp.gate=0;throw e}
     sp.gate=Math.max(sp.gate||0,Date.now()+ra*1000);if(sp.pace)sp.pace=Math.min(1500,sp.pace*1.5|0);return spApi(method,path,body,retry,n429+1)}
   const tx2=await r.text();let j=null;try{j=tx2?JSON.parse(tx2):null}catch(e){}
   if(!r.ok){const e=new Error(j?.error?.message||('Erreur Spotify '+r.status));e.status=r.status;e.reason=j?.error?.reason;throw e}
@@ -1307,7 +1307,7 @@ const BAD=/remix|cover|lo-?fi|8.?bit|tribute|karaoke|nightcore|slowed|sped up|pi
 const nrm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 async function spFind(title,artist,cls){
   const T=nrm(title),A=nrm(artist);let it=[];
-  for(const q of [title+' '+artist,'track:"'+title+'" artist:"'+artist+'"','track:"'+title+'" '+artist,title]){
+  for(const q of [title+' '+artist,title]){
     const j=await spApi('GET','/search?type=track&limit=10&q='+encodeURIComponent(q));it=j?.tracks?.items||[];if(pickT(it))break}
   return pickT(it)?.uri||null;
   function pickT(it){
@@ -1324,8 +1324,10 @@ async function pool(list,n,fn){const out=new Array(list.length);let i=0;await Pr
 async function spBuild(out){let wl=null;try{wl=await navigator.wakeLock?.request('screen')}catch(e){}
   try{return await spBuild2(out)}finally{try{await wl?.release()}catch(e){}}}
 async function spBuild2(out){
-  let last='';const draw=()=>{const g=sp.gate&&sp.gate>Date.now()?`\n(Spotify demande de ralentir : reprise dans ${Math.ceil((sp.gate-Date.now())/1000)} s)`:'';out.textContent=last+g};
-  const st=t=>{last=t;draw()};const tick=setInterval(draw,1000);sp.pace=250;sp.nextAt=0;spLog('--- création des playlists ---');
+  let last='';const draw=()=>{const g=(sp.est?`\nAu plus ${sp.est} morceaux à chercher, environ ${Math.ceil(sp.est*1.4/60)} min. Garde l’app ouverte.`:'')+(sp.gate&&sp.gate>Date.now()?`\n(Spotify demande de ralentir : reprise dans ${Math.ceil((sp.gate-Date.now())/1000)} s)`:'');out.textContent=last+g};
+  const st=t=>{last=t;draw()};const tick=setInterval(draw,1000);sp.pace=1300;sp.nextAt=0;spLog('--- création des playlists ---');
+  const todo=MOODS.filter(m=>PLAY[m.k]).reduce((n,m)=>{const L=PLAY[m.k].split('\n'),c=L.indexOf('--');return n+(c<0?L:L.slice(0,c)).filter(l=>{const h=spC[l.split('|').slice(0,2).join('|')];return !h||(!h.u&&Date.now()-h.t>=6048e5)}).length},0);
+  sp.est=todo;spLog('morceaux encore à chercher (hors ceux déjà dans tes playlists) : '+todo);
   try{return await spBuild3(out,st)}finally{clearInterval(tick);sp.pace=0}}
 async function spBuild3(out,st){const me=await spApi('GET','/me');await spPlaylists();const rep=[];
   for(const m of MOODS.filter(m=>PLAY[m.k])){
@@ -1338,7 +1340,7 @@ async function spBuild3(out,st){const me=await spApi('GET','/me');await spPlayli
         const hit=ex.find(x=>{const n=nrm(x.name);return (n===T||n.startsWith(T+' ')||n.includes(T))&&(x.artists.some(y=>{const z=nrm(y.name);return z&&(z.includes(A)||A.includes(z))})||nrm(x.album?.name||'').includes(A))});
         if(hit)spC[k]={u:hit.uri,t:Date.now()}}ls.set('ws-spc',spC)}catch(e){}
     st(`${m.n} : recherche…`);
-    const found=await pool(main,2,async([t,a,c])=>{const u=await spFindC(t,a,!!c);done++;if(sp.hard)throw sp.hard;st(`${m.n} : recherche ${done}/${GOAL}…`);return u});
+    const found=await pool(main,1,async([t,a,c])=>{const u=await spFindC(t,a,!!c);done++;if(sp.hard)throw sp.hard;st(`${m.n} : recherche ${done}/${GOAL}…`);return u});
     found.forEach((u,i)=>{if(u&&!BANS.has(u)&&!uris.includes(u))uris.push(u);else if(!(u&&BANS.has(u)))miss.push(main[i][0])});
     for(const [t,a,c] of res){if(uris.length>=GOAL)break;st(`${m.n} : réserve…`);const u=await spFindC(t,a,!!c);if(u&&!BANS.has(u)&&!uris.includes(u)){uris.push(u);used.push(t)}}
     const lines=main;
