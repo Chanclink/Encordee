@@ -191,7 +191,7 @@ body.nm-surligne .nm{text-decoration:none;background:color-mix(in srgb,var(--cc)
     <div class="row" id="frq" style="margin:0 0 10px"></div>
     <label class="sl">Où lis-tu sur l'écran ? <span>La musique change quand un passage atteint cette hauteur.</span></label>
     <div class="row" id="ryr" style="margin:0 0 10px"></div>
-    <label class="sl">Durée du fondu <span id="fdv"></span><input type="range" id="fd" min=".5" max="6" step=".5"></label>
+    <label class="sl">Durée du fondu <span id="fdv"></span><span>Aussi pour Spotify : le volume baisse puis remonte entre deux morceaux.</span><input type="range" id="fd" min=".5" max="6" step=".5"></label>
     <div id="spx"></div>
     <div id="ml"></div>
   </div></div></section>
@@ -324,7 +324,7 @@ function detach(k){const c=custom[k];if(!c)return;if(c.el){c.el.pause();c.src.di
 function setTracks(k,list){detach(k);if(list.length){custom[k]={tracks:list.map(t=>({name:t.name,blob:t.blob,url:URL.createObjectURL(t.blob)}))};attach(k)}}
 const saveTracks=k=>tx('au','readwrite',s=>custom[k]?s.put({k,tracks:custom[k].tracks.map(t=>({name:t.name,blob:t.blob}))}):s.delete(k)).catch(()=>{});
 function start(){playing=true;sp.last=null;if(!spOn()){initAudio();ctx.resume()}applyGains();spSched(0);ui()}
-function setMood(k){if(k===cur)return;cur=k;since=Date.now();applyGains();spSched(1500);ui()}
+function setMood(k,force){if(k===cur)return;cur=k;since=Date.now();applyGains();sp.force=!!force;spSched(force?250:1500);ui()}
 
 /* ---------- stockage ---------- */
 let db=null;
@@ -391,7 +391,7 @@ function effMarks(){
   return sg.map(x=>({...x.src,m:x.m}))}
 function wantMood(k,force){
   if(k===cur){clearTimeout(pendT);return}
-  if(force){clearTimeout(pendT);setMood(k);return}
+  if(force){clearTimeout(pendT);setMood(k,true);return}
   const d=LV().dwell*1000,el=Date.now()-since;
   if(!playing||cur==='silence'||el>=d){clearTimeout(pendT);setMood(k)}
   else{clearTimeout(pendT);pendT=setTimeout(()=>{raf=0;onScroll()},d-el+80)}}
@@ -1285,16 +1285,33 @@ async function spBan(){const b=$('#ban');b.disabled=true;
   catch(e){toast(e.message)}finally{b.disabled=false}}
 setInterval(()=>{const b=$('#ban');if(b)b.hidden=!(spOn()&&playing&&cur!=='silence')},800);
 function spSched(d){clearTimeout(sp.t);if(!spOn())return;sp.t=setTimeout(spApply,d)}
-async function spApply(){
-  try{if(!playing||cur==='silence'){if(sp.last!=='pause'){sp.last='pause';await spApi('PUT','/me/player/pause').catch(()=>{})}return}
-    if(sp.last===cur)return;const pl=sp.map[cur];
-    if(!pl){sp.last=cur;toast('Aucune playlist Spotify pour « '+M[cur].n+' »');await spApi('PUT','/me/player/pause').catch(()=>{});return}
-    const dev=await spDevice();if(!dev)return spNoDevice(pl);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+/* fondu : Spotify ne sait pas faire de fondu enchaîné à distance, on baisse puis remonte le volume de l'appareil */
+async function spFade(dev,from,to,ms,gen){const n=Math.max(2,Math.min(12,Math.round(ms/280)));
+  for(let i=1;i<=n;i++){if(gen!==sp.gen)return false;const x=i/n,e=to<from?1-Math.pow(1-x,2):x*x;const v=Math.round(from+(to-from)*e);
+    await spApi('PUT','/me/player/volume?volume_percent='+v+'&device_id='+dev).catch(()=>{});await wait(ms/n)}return true}
+async function spApply(){const gen=sp.gen=(sp.gen||0)+1,force=sp.force;sp.force=false;
+  try{const stop=!playing||cur==='silence';
+    if(stop&&sp.last==='pause')return;if(!stop&&sp.last===cur)return;
+    const pl=stop?null:sp.map[cur];
+    let st=null;try{st=await spApi('GET','/me/player')}catch(e){}
+    const dv=st?.device,canV=dv&&dv.supports_volume!==false&&typeof dv.volume_percent==='number',live=st?.is_playing&&canV;
+    if(canV&&!sp.fading&&dv.volume_percent>5)sp.vol=dv.volume_percent;const base=sp.vol||dv?.volume_percent||70;
+    const fd=Math.max(.5,set.fade||2.5)*1000;
+    const fadeOut=async ms=>{if(!live)return true;sp.fading=true;return spFade(dv.id,dv.volume_percent,0,ms,gen)};
+    if(stop){sp.last='pause';await fadeOut(fd*.8);if(gen!==sp.gen)return;await spApi('PUT','/me/player/pause').catch(()=>{});
+      if(canV)await spApi('PUT','/me/player/volume?volume_percent='+base+'&device_id='+dv.id).catch(()=>{});sp.fading=false;return}
+    if(!pl){sp.last=cur;toast('Aucune playlist Spotify pour « '+M[cur].n+' »');await fadeOut(fd*.6);await spApi('PUT','/me/player/pause').catch(()=>{});if(canV)await spApi('PUT','/me/player/volume?volume_percent='+base+'&device_id='+dv.id).catch(()=>{});sp.fading=false;return}
+    const dev=dv?.id&&st?.device?.is_active!==false?dv.id:await spDevice();if(!dev)return spNoDevice(pl);
+    if(!(await fadeOut(force?450:fd)))return;
+    if(gen!==sp.gen)return;
     const k=cur;await spApi('PUT','/me/player/shuffle?state=true&device_id='+dev).catch(()=>{});
     const body={context_uri:pl.uri,...(pl.total>1?{offset:{position:bagNext(k,pl.total)}}:{})};
-    try{await spApi('PUT','/me/player/play?device_id='+dev,body)}catch(e){if(e.status!==404)throw e;await new Promise(r=>setTimeout(r,1500));await spApi('PUT','/me/player/play?device_id='+dev,body)}
+    try{await spApi('PUT','/me/player/play?device_id='+dev,body)}catch(e){if(e.status!==404)throw e;await wait(1500);await spApi('PUT','/me/player/play?device_id='+dev,body)}
     sp.last=k;
-  }catch(e){if(e.reason==='PREMIUM_REQUIRED')toast('Spotify Premium requis');else if(e.status===404)spNoDevice(sp.map[cur]);else toast(e.message)}}
+    if(live){await wait(force?150:350);await spFade(dev,0,base,force?500:fd*1.1,gen);}
+    if(gen===sp.gen)sp.fading=false;
+  }catch(e){sp.fading=false;if(e.reason==='PREMIUM_REQUIRED')toast('Spotify Premium requis');else if(e.status===404)spNoDevice(sp.map[cur]);else toast(e.message)}}
 function spUI2(){const o=$('#spbuild pre')?.textContent;spUI();const n=$('#spbuild pre');if(n&&o)n.textContent=o}
 function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.innerHTML=html;x.appendChild(e);return e};
   add('h3','Spotify');
