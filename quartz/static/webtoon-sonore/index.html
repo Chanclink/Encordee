@@ -189,6 +189,7 @@ body.nm-surligne .nm{text-decoration:none;background:color-mix(in srgb,var(--cc)
     <label class="sl">Volume <input type="range" id="vol" min="0" max="1" step=".05"></label>
     <label class="sl">Changements de musique <span>Peu fréquents : une musique dure plusieurs minutes. Fréquents : suit chaque repère.</span></label>
     <div class="row" id="frq" style="margin:0 0 10px"></div>
+    <label class="ck"><input type="checkbox" id="lmt">Leitmotivs : sur quelques moments clés, le thème d'un personnage important remplace le morceau au hasard</label>
     <label class="sl">Où lis-tu sur l'écran ? <span>La musique change quand un passage atteint cette hauteur.</span></label>
     <div class="row" id="ryr" style="margin:0 0 10px"></div>
     <label class="sl">Durée du fondu <span id="fdv"></span><span>Aussi pour Spotify : le volume baisse puis remonte entre deux morceaux.</span><input type="range" id="fd" min=".5" max="6" step=".5"></label>
@@ -247,7 +248,7 @@ let view='read';
 const toast=t=>{const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display='none',2200)};
 
 /* ---------- moteur audio ---------- */
-let ctx=null,master,rev,nb,buses={},playing=false,cur='silence';
+let ctx=null,master,rev,nb,buses={},playing=false,cur='silence',curLm=null;
 const custom={};
 const mf=m=>440*2**((m-69)/12);
 const pick=a=>a[Math.random()*a.length|0];
@@ -324,7 +325,7 @@ function detach(k){const c=custom[k];if(!c)return;if(c.el){c.el.pause();c.src.di
 function setTracks(k,list){detach(k);if(list.length){custom[k]={tracks:list.map(t=>({name:t.name,blob:t.blob,url:URL.createObjectURL(t.blob)}))};attach(k)}}
 const saveTracks=k=>tx('au','readwrite',s=>custom[k]?s.put({k,tracks:custom[k].tracks.map(t=>({name:t.name,blob:t.blob}))}):s.delete(k)).catch(()=>{});
 function start(){playing=true;sp.last=null;if(!spOn()){initAudio();ctx.resume()}applyGains();spSched(0);ui()}
-function setMood(k,force){if(k===cur)return;cur=k;since=Date.now();applyGains();sp.force=!!force;spSched(force?250:1500);ui()}
+function setMood(k,force,lm){lm=lm||null;if(k===cur&&lm===curLm)return;curLm=lm;if(k===cur){sp.force=true;spSched(250);return}cur=k;since=Date.now();applyGains();sp.force=!!force;spSched(force?250:1500);ui()}
 
 /* ---------- stockage ---------- */
 let db=null;
@@ -370,12 +371,11 @@ async function openCh(id){
   $('#hint').style.display=marks.length?'none':'block';
   if(ch.kind==='text'&&!marks.length&&set.auto&&sample)analyse(false);
 }
-const FREQ={peu:{len:30,dwell:150,n:'Peu fréquents'},eq:{len:16,dwell:75,n:'Équilibrés'},freq:{len:0,dwell:0,n:'Fréquents'}};
+const FREQ={peu:{len:40,dwell:240,n:'Peu fréquents'},eq:{len:24,dwell:150,n:'Équilibrés'},freq:{len:0,dwell:0,n:'Fréquents'}};
 let since=0,pendT=0;
 const LV=()=>FREQ[set.freq||'eq']||FREQ.eq;
 const ACTIVE=['combat','badass','epique','tension'],SOFT=['calme','mystere','triste'];
-function isForce(m,prev){if(m.s)return true;if(!prev)return false;
-  return m.m==='emotion'&&prev!=='emotion'||(m.m==='triste'||m.m==='desespoir')&&ACTIVE.includes(prev)||m.m==='combat'&&SOFT.includes(prev)}
+function isForce(m){return !!m.s}
 function effMarks(){
   const L=LV().len;
   const ms=[...marks].sort((a,b)=>(a.i+a.f)-(b.i+b.f)).map((m,i,a)=>({...m,force:isForce(m,a[i-1]?.m)}));
@@ -389,9 +389,10 @@ function effMarks(){
     if(pv&&(!nx||nx.src.force||w(pv)>=w(nx)))pv.e=x.e;else{nx.s=x.s;nx.src={...nx.src,i:x.src.i,f:x.src.f}}
     sg.splice(mi,1);join()}
   return sg.map(x=>({...x.src,m:x.m}))}
-function wantMood(k,force){
+function wantMood(k,force,lm){
+  if(lm&&lm!==curLm&&force&&set.leit!==false){clearTimeout(pendT);setMood(k,true,lm);return}
   if(k===cur){clearTimeout(pendT);return}
-  if(force){clearTimeout(pendT);setMood(k,true);return}
+  if(force){clearTimeout(pendT);setMood(k,true,lm);return}
   const d=LV().dwell*1000,el=Date.now()-since;
   if(!playing||cur==='silence'||el>=d){clearTimeout(pendT);setMood(k)}
   else{clearTimeout(pendT);pendT=setTimeout(()=>{raf=0;onScroll()},d-el+80)}}
@@ -406,7 +407,7 @@ function layout(){
 let raf=0;
 function onScroll(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
   const H=trk.scrollHeight||1,th=$('#th');th.style.top=rd.scrollTop/H*100+'%';th.style.height=Math.min(100,rd.clientHeight/H*100)+'%';
-  if(view!=="read"||!ch)return;const y=readY();let k='silence',fz=false;for(const o of sorted(effMarks())){if(o.y<=y){k=o.m.m;fz=!!o.m.force}else break}wantMood(k,fz);
+  if(view!=="read"||!ch)return;const y=readY(),L=sorted(effMarks());let k=L.length&&ch.kind==='text'?L[0].m.m:'silence',fz=false,lm=null;for(const o of L){if(o.y<=y){k=o.m.m;fz=!!o.m.force;lm=o.m.lm||null}else break}wantMood(k,fz,lm);
   const p=ls.get('ws-pos',{});p[ch.id]=Math.round(rd.scrollTop);ls.set('ws-pos',p)})}
 rd.addEventListener('scroll',onScroll,{passive:true});
 new ResizeObserver(()=>{layout();onScroll()}).observe(trk);
@@ -705,6 +706,7 @@ function frqUI(){$('#frq').innerHTML='';Object.entries(FREQ).forEach(([k,v])=>{c
 frqUI();
 function ryUI(){$('#ryr').innerHTML='';const L=$('#line');if(L)L.style.top=(ryv()*100)+'%';Object.entries(RYS).forEach(([k,v])=>{const b=document.createElement('button');b.className='b'+((set.ry||'milieu')===k?' pr':'');b.textContent=v.n;b.onclick=()=>{set.ry=k;ls.set('ws-set',set);ryUI();raf=0;onScroll()};$('#ryr').appendChild(b)})}
 ryUI();
+$('#lmt').checked=set.leit!==false;$('#lmt').onchange=e=>{set.leit=e.target.checked;ls.set('ws-set',set)};
 const NMS={discret:'Discret',couleur:'En couleur',aucun:'Invisible',surligne:'Surligné'};
 function nmUI(){const v=NMS[set.nm]?set.nm:'discret';document.body.classList.remove(...Object.keys(NMS).map(k=>'nm-'+k));document.body.classList.add('nm-'+v);
   const r=$('#nmr');[...r.querySelectorAll('button')].forEach(b=>b.remove());Object.entries(NMS).forEach(([k,n])=>{const b=document.createElement('button');b.className='b'+(v===k?' pr':'');b.textContent=n;b.onclick=()=>{set.nm=k;ls.set('ws-set',set);nmUI()};r.appendChild(b)})}
@@ -713,7 +715,7 @@ $('#fd').oninput=e=>{set.fade=+e.target.value;$('#fdv').textContent=set.fade+' s
 
 /* ---------- Spotify ---------- */
 const sp=Object.assign({cid:'',tok:'',exp:0,rt:'',on:false,map:{},pls:[]},ls.get('ws-sp',{}));sp.t=0;sp.last=null;
-const spSave=()=>ls.set('ws-sp',{cid:sp.cid,tok:sp.tok,exp:sp.exp,rt:sp.rt,on:sp.on,map:sp.map,scope:sp.scope||''});
+const spSave=()=>ls.set('ws-sp',{cid:sp.cid,tok:sp.tok,exp:sp.exp,rt:sp.rt,on:sp.on,map:sp.map,leit:sp.leit||{},scope:sp.scope||''});
 const SCOPES='user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-top-read';
 const spHas=x=>(sp.scope||'').split(' ').includes(x);
 const onClaude=!!window.claude||/claude|anthropic/.test(location.hostname);
@@ -983,13 +985,10 @@ Interstellar Journey|HOYO-MiX
 Wildfire|HOYO-MiX
 Live & Learn|Crush 40
 You Say Run|Yuki Hayashi
-Phoenix|League of Legends
 Outro|M83
 Vogel im Käfig|Hiroyuki Sawano
 The Final Battle|Tsukasa Saitoh
 Ashes on the Fire|Hiroyuki Sawano
-Rise|League of Legends
-Legends Never Die|League of Legends
 Light of Nibel|Gareth Coker
 Protectors of the Earth|Two Steps From Hell
 Open Your Heart|Crush 40
@@ -1003,8 +1002,6 @@ Elden Ring|Yuka Kitamura
 Main Title|Ramin Djawadi
 He's a Pirate|Klaus Badelt
 Heart of Courage|Two Steps From Hell
-Awaken|League of Legends
-Warriors|Imagine Dragons
 Victory|Two Steps From Hell
 Strength of a Thousand Men|Two Steps From Hell
 Star Sky|Two Steps From Hell
@@ -1015,13 +1012,18 @@ Libera me from Hell|Taku Iwasaki
 Restoring the Light, Facing the Dark|Gareth Coker
 Dragonborn|Jeremy Soule
 Suicide Mission|Jack Wall
-Worlds Collide|League of Legends
 The Bridge of Khazad Dum|Howard Shore
 The Riders of Rohan|Howard Shore
 Run Boy Run|Woodkid
 Iron|Woodkid
 Ode to Joy|Beethoven|c
 Ride of the Valkyries|Wagner|c
+Conquest of Paradise|Vangelis
+Jupiter, the Bringer of Jollity|Holst|c
+Arrival to Earth|Steve Jablonsky
+Rise|Hans Zimmer
+In the Hall of the Mountain King|Grieg|c
+O Fortuna|Carl Orff|c
 --
 Unstoppable|E.S. Posthumus
 The Avengers|Alan Silvestri`,
@@ -1145,7 +1147,6 @@ His World|Zebrahead
 Iron Lotus|Mili
 DARK ARIA <LV2>|SawanoHiroyuki[nZk]
 Rules of Nature|Jamie Christopherson
-Burn It All Down|PVRIS
 Taste the Blood|Tetsuya Shibata
 Collective Consciousness|Jamie Christopherson
 A Stranger I Remain|Jamie Christopherson
@@ -1161,13 +1162,11 @@ LEveL|SawanoHiroyuki[nZk]
 Hydrogen|M.O.O.N.
 The Only Thing They Fear Is You|Mick Gordon
 Battle Against a True Hero|Toby Fox
-Heavy Is the Crown|Linkin Park
 Life Will Change|Shoji Meguro
 GODS|NewJeans
 It Has to Be This Way|Jamie Christopherson
 Escape from the City|Ted Poley
 Wake Up, Get Up, Get Out There|Lyn
-Star Walkin'|Lil Nas X
 RE-AWAKE|SawanoHiroyuki[nZk]
 Kaikai Kitan|Eve
 KICK BACK|Kenshi Yonezu
@@ -1181,6 +1180,9 @@ Black Knife|Toby Fox
 Before My Body Is Dry|Hiroyuki Sawano
 Crystals|M.O.O.N.
 Red Like Roses Part II|Jeff Williams
+The Imperial March|John Williams
+bad guy|Billie Eilish
+Seven Nation Army|The White Stripes
 --
 Unravel|TK from Ling tosite sigure`,
 emotion:`Une vie à t'aimer|Lorien Testard
@@ -1214,7 +1216,6 @@ String Theocracy|Mili
 Kiss the Rain|Yiruma
 Merry Christmas Mr. Lawrence|Ryuichi Sakamoto|c
 Your Hand in Mine|Explosions In The Sky
-Still Here|League of Legends
 Time|Hans Zimmer
 Hills of Radiant Winds|NieR
 Once Upon a Time|Toby Fox
@@ -1233,6 +1234,7 @@ Arrival of the Birds|The Cinematic Orchestra
 Married Life|Michael Giacchino
 Gabriel's Oboe|Ennio Morricone
 Nimrod|Elgar|c
+Kimi wo Nosete|Joe Hisaishi
 --
 Lacrimosa|Zbigniew Preisner
 Spring 1|Max Richter`};
@@ -1263,6 +1265,8 @@ async function spBuild(out){
       const j=await spTry([['POST','/me/playlists',body],['POST','/users/'+encodeURIComponent(me.id)+'/playlists',body]]);pl={id:j.id,uri:j.uri,name}}
     await spTry([['PUT','/playlists/'+pl.id+'/items',{uris}],['PUT','/playlists/'+pl.id+'/tracks',{uris}]]);
     pl.total=uris.length;sp.map[m.k]=pl;spSave();rep.push(`${m.n} : ${uris.length}/${GOAL}`+(miss.length?` (pas trouvé : ${miss.join(', ')}${used.length?' ; remplacé par : '+used.join(', '):''})`:''))}
+  let lf=0,lt=0;sp.leit={};for(const [c,ms] of Object.entries(LEIT))for(const [m,l] of Object.entries(ms)){lt++;st('Leitmotivs '+lt+'…');const [t,a]=l.split('|');try{const u=await spFind(t,a);if(u){(sp.leit[c]=sp.leit[c]||{})[m]=u;lf++}}catch(e){}}
+  spSave();rep.push('Leitmotivs : '+lf+'/'+lt);
   await spPlaylists();st('Playlists prêtes ✓\n'+rep.join('\n'));sp.last=null;if(playing)spSched(0)}
 async function spTaste(){
   const L=[];const grab=async(path,max,f)=>{let url=path;const o=[];while(url&&o.length<max){const j=await spApi('GET',url);o.push(...(j.items||[]).map(f).filter(Boolean));url=j.next?j.next.replace('https://api.spotify.com/v1',''):null}return o};
@@ -1286,13 +1290,21 @@ async function spBan(){const b=$('#ban');b.disabled=true;
 setInterval(()=>{const b=$('#ban');if(b)b.hidden=!(spOn()&&playing&&cur!=='silence')},800);
 function spSched(d){clearTimeout(sp.t);if(!spOn())return;sp.t=setTimeout(spApply,d)}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function spTracks(pl){sp.trk=sp.trk||{};const c=sp.trk[pl.id];if(c&&c.n===pl.total&&Date.now()-c.t<864e5)return c.u;
+  const j=await spTry([['GET','/playlists/'+pl.id+'/items?limit=100'],['GET','/playlists/'+pl.id+'/tracks?limit=100']]);
+  const u=(j?.items||[]).map(x=>(x.item||x.track)?.uri).filter(Boolean);sp.trk[pl.id]={n:pl.total,t:Date.now(),u};return u}
+/* thèmes de personnages : clés neutres, pour ne rien dévoiler */
+const LEIT={a:{badass:'Flight|Hans Zimmer',emotion:'What Are You Going to Do When You Are Not Saving the World?|Hans Zimmer',desespoir:'This Is Clark Kent|Hans Zimmer'},
+  b:{mystere:'Kaer Morhen|Marcin Przybyłowicz',tension:'Silver for Monsters|Marcin Przybyłowicz'},
+  c:{tension:'Theme of Laura|Akira Yamaoka',desespoir:'Promise (Reprise)|Akira Yamaoka'},
+  d:{epique:'Band of Brothers|Michael Kamen'}};
 /* fondu : Spotify ne sait pas faire de fondu enchaîné à distance, on baisse puis remonte le volume de l'appareil */
 async function spFade(dev,from,to,ms,gen){const n=Math.max(2,Math.min(12,Math.round(ms/280)));
   for(let i=1;i<=n;i++){if(gen!==sp.gen)return false;const x=i/n,e=to<from?1-Math.pow(1-x,2):x*x;const v=Math.round(from+(to-from)*e);
     await spApi('PUT','/me/player/volume?volume_percent='+v+'&device_id='+dev).catch(()=>{});await wait(ms/n)}return true}
 async function spApply(){const gen=sp.gen=(sp.gen||0)+1,force=sp.force;sp.force=false;
   try{const stop=!playing||cur==='silence';
-    if(stop&&sp.last==='pause')return;if(!stop&&sp.last===cur)return;
+    const key=cur+'|'+(curLm&&set.leit!==false?curLm:'');if(stop&&sp.last==='pause')return;if(!stop&&sp.last===key)return;
     const pl=stop?null:sp.map[cur];
     let st=null;try{st=await spApi('GET','/me/player')}catch(e){}
     const dv=st?.device,canV=dv&&dv.supports_volume!==false&&typeof dv.volume_percent==='number',live=st?.is_playing&&canV;
@@ -1305,10 +1317,12 @@ async function spApply(){const gen=sp.gen=(sp.gen||0)+1,force=sp.force;sp.force=
     const dev=dv?.id&&st?.device?.is_active!==false?dv.id:await spDevice();if(!dev)return spNoDevice(pl);
     if(!(await fadeOut(force?450:fd)))return;
     if(gen!==sp.gen)return;
-    const k=cur;await spApi('PUT','/me/player/shuffle?state=true&device_id='+dev).catch(()=>{});
-    const body={context_uri:pl.uri,...(pl.total>1?{offset:{position:bagNext(k,pl.total)}}:{})};
+    const k=cur,lu=curLm&&set.leit!==false&&sp.leit?.[curLm]?.[k];let body;
+    if(lu){let tr=[];try{tr=await spTracks(pl)}catch(e){}const rest=tr.filter(u=>u!==lu);for(let i=rest.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[rest[i],rest[j]]=[rest[j],rest[i]]}
+      await spApi('PUT','/me/player/shuffle?state=false&device_id='+dev).catch(()=>{});body={uris:[lu,...rest.slice(0,30)],offset:{position:0}}}
+    else{await spApi('PUT','/me/player/shuffle?state=true&device_id='+dev).catch(()=>{});body={context_uri:pl.uri,...(pl.total>1?{offset:{position:bagNext(k,pl.total)}}:{})}}
     try{await spApi('PUT','/me/player/play?device_id='+dev,body)}catch(e){if(e.status!==404)throw e;await wait(1500);await spApi('PUT','/me/player/play?device_id='+dev,body)}
-    sp.last=k;
+    sp.last=key;
     if(live){await wait(force?150:350);await spFade(dev,0,base,force?500:fd*1.1,gen);}
     if(gen===sp.gen)sp.fading=false;
   }catch(e){sp.fading=false;if(e.reason==='PREMIUM_REQUIRED')toast('Spotify Premium requis');else if(e.status===404)spNoDevice(sp.map[cur]);else toast(e.message)}}
