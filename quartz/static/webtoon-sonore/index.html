@@ -789,12 +789,18 @@ async function spToken(body){
   const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:sp.cid,...body})});
   const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error||'Connexion Spotify refusée');
   sp.tok=j.access_token;if(j.scope)sp.scope=j.scope;sp.exp=Date.now()+(j.expires_in-60)*1000;if(j.refresh_token)sp.rt=j.refresh_token;spSave()}
+const spLogA=[];function spLog(t){spLogA.push(new Date().toISOString().slice(11,23)+' '+t);if(spLogA.length>3000)spLogA.splice(0,500)}
+function spLogDl(){const info=['Webtoon Sonore · journal Spotify','Navigateur : '+navigator.userAgent,'Date : '+new Date().toString(),''];const b=new Blob([info.concat(spLogA).join('\n')],{type:'text/plain'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='webtoon-sonore-journal.txt';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 async function spApi(method,path,body,retry,n429=0){
   while(sp.gate&&Date.now()<sp.gate)await new Promise(r=>setTimeout(r,sp.gate-Date.now()+50));
+  if(sp.pace){const now=Date.now(),at=Math.max(now,sp.nextAt||0);sp.nextAt=at+sp.pace;if(at>now)await new Promise(r=>setTimeout(r,at-now))}
   if(!sp.tok||Date.now()>sp.exp)await spToken({grant_type:'refresh_token',refresh_token:sp.rt});
-  const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{Authorization:'Bearer '+sp.tok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const t0=Date.now();const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{Authorization:'Bearer '+sp.tok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const raH=r.headers.get('Retry-After');spLog(method+' '+path.slice(0,140)+' → '+r.status+' en '+(Date.now()-t0)+' ms'+(raH?' · Retry-After '+raH:''));
   if(r.status===401&&!retry){sp.exp=0;return spApi(method,path,body,1,n429)}
-  if(r.status===429&&n429<6){const ra=Math.min(30,+r.headers.get('Retry-After')||2);sp.gate=Math.max(sp.gate||0,Date.now()+ra*1000);sp.onGate&&sp.onGate(ra);return spApi(method,path,body,retry,n429+1)}
+  if(r.status===429){const ra=+raH||Math.min(60,2*Math.pow(2,n429));spLog('pause de '+ra+' s');if(ra>180||n429>=6){const e=new Error('Spotify a temporairement bloqué les demandes'+(ra>180?' (encore '+Math.ceil(ra/60)+' min)':'')+'. Réessaie plus tard : ce qui est déjà trouvé est gardé.');e.status=429;e.hard=true;throw e}
+    sp.gate=Math.max(sp.gate||0,Date.now()+ra*1000);if(sp.pace)sp.pace=Math.min(1500,sp.pace*1.5|0);return spApi(method,path,body,retry,n429+1)}
   const tx2=await r.text();let j=null;try{j=tx2?JSON.parse(tx2):null}catch(e){}
   if(!r.ok){const e=new Error(j?.error?.message||('Erreur Spotify '+r.status));e.status=r.status;e.reason=j?.error?.reason;throw e}
   return j}
@@ -1313,12 +1319,15 @@ async function spTry(calls){let last;for(const [m,p,b] of calls){try{return awai
 /* cache des recherches : la 2e fois, plus besoin de chercher les morceaux déjà trouvés */
 const spC=ls.get('ws-spc',{});
 async function spFindC(t,a,c){const k=t+'|'+a,h=spC[k];if(h&&(h.u||Date.now()-h.t<6048e5))return h.u||null;
-  for(let n=0;n<3;n++){try{const u=await spFind(t,a,c);spC[k]={u:u||'',t:Date.now()};ls.set('ws-spc',spC);return u}catch(e){if(e.status===429){await wait(3000*(n+1));continue}return null}}return null}
+  try{const u=await spFind(t,a,c);spC[k]={u:u||'',t:Date.now()};ls.set('ws-spc',spC);return u}catch(e){if(e.hard){sp.hard=e;throw e}spLog('recherche échouée : '+t+' · '+e.message);return null}}
 async function pool(list,n,fn){const out=new Array(list.length);let i=0;await Promise.all(Array.from({length:Math.min(n,list.length)},async()=>{while(i<list.length){const j=i++;out[j]=await fn(list[j])}}));return out}
 async function spBuild(out){let wl=null;try{wl=await navigator.wakeLock?.request('screen')}catch(e){}
-  try{return await spBuild2(out)}finally{sp.onGate=null;try{await wl?.release()}catch(e){}}}
+  try{return await spBuild2(out)}finally{try{await wl?.release()}catch(e){}}}
 async function spBuild2(out){
-  const st=t=>{out.textContent=t};sp.onGate=ra=>{if(ra>=3)out.textContent+=`\n(Spotify demande de ralentir : pause de ${ra} s)`};const me=await spApi('GET','/me');await spPlaylists();const rep=[];
+  let last='';const draw=()=>{const g=sp.gate&&sp.gate>Date.now()?`\n(Spotify demande de ralentir : reprise dans ${Math.ceil((sp.gate-Date.now())/1000)} s)`:'';out.textContent=last+g};
+  const st=t=>{last=t;draw()};const tick=setInterval(draw,1000);sp.pace=250;sp.nextAt=0;spLog('--- création des playlists ---');
+  try{return await spBuild3(out,st)}finally{clearInterval(tick);sp.pace=0}}
+async function spBuild3(out,st){const me=await spApi('GET','/me');await spPlaylists();const rep=[];
   for(const m of MOODS.filter(m=>PLAY[m.k])){
     const name='Webtoon Sonore – '+m.n,all=PLAY[m.k].split('\n'),cut=all.indexOf('--'),main=(cut<0?all:all.slice(0,cut)).map(l=>l.split('|')),res=(cut<0?[]:all.slice(cut+1)).map(l=>l.split('|'));
     const GOAL=main.length,uris=[],miss=[],used=[],BANS=new Set(ls.get('ws-ban',[]).map(x=>x.u));
@@ -1329,7 +1338,7 @@ async function spBuild2(out){
         const hit=ex.find(x=>{const n=nrm(x.name);return (n===T||n.startsWith(T+' ')||n.includes(T))&&(x.artists.some(y=>{const z=nrm(y.name);return z&&(z.includes(A)||A.includes(z))})||nrm(x.album?.name||'').includes(A))});
         if(hit)spC[k]={u:hit.uri,t:Date.now()}}ls.set('ws-spc',spC)}catch(e){}
     st(`${m.n} : recherche…`);
-    const found=await pool(main,3,async([t,a,c])=>{const u=await spFindC(t,a,!!c);done++;st(`${m.n} : recherche ${done}/${GOAL}…`);return u});
+    const found=await pool(main,2,async([t,a,c])=>{const u=await spFindC(t,a,!!c);done++;if(sp.hard)throw sp.hard;st(`${m.n} : recherche ${done}/${GOAL}…`);return u});
     found.forEach((u,i)=>{if(u&&!BANS.has(u)&&!uris.includes(u))uris.push(u);else if(!(u&&BANS.has(u)))miss.push(main[i][0])});
     for(const [t,a,c] of res){if(uris.length>=GOAL)break;st(`${m.n} : réserve…`);const u=await spFindC(t,a,!!c);if(u&&!BANS.has(u)&&!uris.includes(u)){uris.push(u);used.push(t)}}
     const lines=main;
@@ -1427,7 +1436,7 @@ function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{cons
     const det=document.createElement('details');det.innerHTML='<summary style="cursor:pointer;min-height:32px">Voir les morceaux prévus</summary>';
     MOODS.filter(m=>PLAY[m.k]).forEach(m=>{const h=document.createElement('p');h.innerHTML='<b></b><br>';h.firstChild.textContent=m.n;h.firstChild.style.color=m.c;h.append(PLAY[m.k].split('\n').filter(l=>l!=='--').map(l=>{const [t,a]=l.split('|');return t+' — '+a}).join(' · '));det.appendChild(h)});
     bx.appendChild(det);
-    bb.onclick=async()=>{bb.disabled=tb.disabled=true;try{await spBuild(out)}catch(e){out.textContent='Erreur : '+e.message}bb.disabled=tb.disabled=false;spUI2()};
+    bb.onclick=async()=>{bb.disabled=tb.disabled=true;sp.hard=null;try{await spBuild(out)}catch(e){out.textContent='Erreur : '+e.message}bb.disabled=tb.disabled=false;spUI2()};
     tb.onclick=async()=>{tb.textContent='Lecture de tes goûts…';const t=await spTaste();
       out.textContent='';const ta=document.createElement('textarea');ta.className='ti';ta.id='taste';ta.readOnly=true;ta.value=t;ta.style.minHeight='160px';out.appendChild(ta);
       try{await navigator.clipboard.writeText(t);tb.textContent='Copié ! Colle-le à Claude'}catch(e){tb.textContent='Sélectionne le texte ci-dessous et copie-le'}}}
@@ -1440,7 +1449,8 @@ function spUI(){const x=$('#spx');x.innerHTML='';const add=(tag,html,cls)=>{cons
     sel.onchange=()=>{const p=sp.pls.find(p=>p.id===sel.value);if(p)sp.map[m.k]=p;else delete sp.map[m.k];spSave();if(cur===m.k){sp.last=null;spSched(0)}};d.append(l,sel)});
   const dg=add('div','','row');const db3=document.createElement('button');db3.className='b';db3.textContent='Vérifier mes appareils';const dgo=document.createElement('p');dgo.style.margin='8px 0 0';
   db3.onclick=async()=>{dgo.textContent='Recherche…';try{const d=await spDevices();dgo.textContent=d.length?'Spotify voit : '+d.map(x=>x.name+' ('+x.type+(x.is_active?', actif':'')+')').join(' · '):'Aucun appareil. Ouvre l’app Spotify et lance un morceau, puis réessaie.'}catch(e){dgo.textContent='Erreur : '+e.message}};
-  dg.appendChild(db3);x.appendChild(dgo);
+  const lgb=document.createElement('button');lgb.className='b';lgb.textContent='Télécharger le journal';lgb.onclick=spLogDl;
+  dg.append(db3,lgb);x.appendChild(dgo);
   const r=add('div','','row');const lo=document.createElement('button');lo.className='b dg';lo.textContent='Déconnecter Spotify';
   lo.onclick=()=>{sp.tok='';sp.rt='';sp.on=false;sp.pls=[];spSave();spUI()};r.appendChild(lo);
   if(sp.pls.length){const rl=document.createElement('button');rl.className='b';rl.textContent='Recharger les playlists';rl.onclick=async()=>{await spPlaylists().catch(e=>toast(e.message));spUI()};r.prepend(rl)}}
