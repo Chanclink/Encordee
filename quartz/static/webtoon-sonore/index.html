@@ -789,10 +789,12 @@ async function spToken(body){
   const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:sp.cid,...body})});
   const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error||'Connexion Spotify refusée');
   sp.tok=j.access_token;if(j.scope)sp.scope=j.scope;sp.exp=Date.now()+(j.expires_in-60)*1000;if(j.refresh_token)sp.rt=j.refresh_token;spSave()}
-async function spApi(method,path,body,retry){
+async function spApi(method,path,body,retry,n429=0){
+  while(sp.gate&&Date.now()<sp.gate)await new Promise(r=>setTimeout(r,sp.gate-Date.now()+50));
   if(!sp.tok||Date.now()>sp.exp)await spToken({grant_type:'refresh_token',refresh_token:sp.rt});
   const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{Authorization:'Bearer '+sp.tok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
-  if(r.status===401&&!retry){sp.exp=0;return spApi(method,path,body,1)}
+  if(r.status===401&&!retry){sp.exp=0;return spApi(method,path,body,1,n429)}
+  if(r.status===429&&n429<6){const ra=Math.min(30,+r.headers.get('Retry-After')||2);sp.gate=Math.max(sp.gate||0,Date.now()+ra*1000);sp.onGate&&sp.onGate(ra);return spApi(method,path,body,retry,n429+1)}
   const tx2=await r.text();let j=null;try{j=tx2?JSON.parse(tx2):null}catch(e){}
   if(!r.ok){const e=new Error(j?.error?.message||('Erreur Spotify '+r.status));e.status=r.status;e.reason=j?.error?.reason;throw e}
   return j}
@@ -1314,14 +1316,20 @@ async function spFindC(t,a,c){const k=t+'|'+a,h=spC[k];if(h&&(h.u||Date.now()-h.
   for(let n=0;n<3;n++){try{const u=await spFind(t,a,c);spC[k]={u:u||'',t:Date.now()};ls.set('ws-spc',spC);return u}catch(e){if(e.status===429){await wait(3000*(n+1));continue}return null}}return null}
 async function pool(list,n,fn){const out=new Array(list.length);let i=0;await Promise.all(Array.from({length:Math.min(n,list.length)},async()=>{while(i<list.length){const j=i++;out[j]=await fn(list[j])}}));return out}
 async function spBuild(out){let wl=null;try{wl=await navigator.wakeLock?.request('screen')}catch(e){}
-  try{return await spBuild2(out)}finally{try{await wl?.release()}catch(e){}}}
+  try{return await spBuild2(out)}finally{sp.onGate=null;try{await wl?.release()}catch(e){}}}
 async function spBuild2(out){
-  const st=t=>{out.textContent=t};const me=await spApi('GET','/me');await spPlaylists();const rep=[];
+  const st=t=>{out.textContent=t};sp.onGate=ra=>{if(ra>=3)out.textContent+=`\n(Spotify demande de ralentir : pause de ${ra} s)`};const me=await spApi('GET','/me');await spPlaylists();const rep=[];
   for(const m of MOODS.filter(m=>PLAY[m.k])){
     const name='Webtoon Sonore – '+m.n,all=PLAY[m.k].split('\n'),cut=all.indexOf('--'),main=(cut<0?all:all.slice(0,cut)).map(l=>l.split('|')),res=(cut<0?[]:all.slice(cut+1)).map(l=>l.split('|'));
     const GOAL=main.length,uris=[],miss=[],used=[],BANS=new Set(ls.get('ws-ban',[]).map(x=>x.u));
-    let done=0;st(`${m.n} : recherche…`);
-    const found=await pool(main,4,async([t,a,c])=>{const u=await spFindC(t,a,!!c);done++;st(`${m.n} : recherche ${done}/${GOAL}…`);return u});
+    let done=0;st(`${m.n} : lecture de la playlist actuelle…`);
+    const old=sp.pls.find(p=>p.name===name);if(old)try{const j=await spTry([['GET','/playlists/'+old.id+'/items?limit=100'],['GET','/playlists/'+old.id+'/tracks?limit=100']]);
+      const ex=(j?.items||[]).map(x=>x.item||x.track).filter(t=>t&&t.uri);
+      for(const [t,a] of [...main,...res]){const k=t+'|'+a;if(spC[k]?.u)continue;const T=nrm(t),A=nrm(a);
+        const hit=ex.find(x=>{const n=nrm(x.name);return (n===T||n.startsWith(T+' ')||n.includes(T))&&(x.artists.some(y=>{const z=nrm(y.name);return z&&(z.includes(A)||A.includes(z))})||nrm(x.album?.name||'').includes(A))});
+        if(hit)spC[k]={u:hit.uri,t:Date.now()}}ls.set('ws-spc',spC)}catch(e){}
+    st(`${m.n} : recherche…`);
+    const found=await pool(main,3,async([t,a,c])=>{const u=await spFindC(t,a,!!c);done++;st(`${m.n} : recherche ${done}/${GOAL}…`);return u});
     found.forEach((u,i)=>{if(u&&!BANS.has(u)&&!uris.includes(u))uris.push(u);else if(!(u&&BANS.has(u)))miss.push(main[i][0])});
     for(const [t,a,c] of res){if(uris.length>=GOAL)break;st(`${m.n} : réserve…`);const u=await spFindC(t,a,!!c);if(u&&!BANS.has(u)&&!uris.includes(u)){uris.push(u);used.push(t)}}
     const lines=main;
